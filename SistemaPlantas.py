@@ -6,6 +6,11 @@ from datetime import datetime, date
 import pandas as pd
 import streamlit as st
 
+try:
+    import psycopg2
+except ImportError:
+    psycopg2 = None
+
 # 1. Configuração da página
 st.set_page_config(
     page_title="Bem Decor Artes | Ateliê Digital",
@@ -13,9 +18,11 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
-from auth import verificar_login
+
+from auth import verificar_login, get_db_url
 if not verificar_login():
     st.stop()
+
 PASTA_FOTOS = "fotos"
 os.makedirs(PASTA_FOTOS, exist_ok=True)
 
@@ -84,38 +91,44 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# 3. Banco de Dados SQLite
+# 3. Banco de Dados (Supabase PostgreSQL na nuvem ou SQLite local)
 def conectar_banco():
-    conn = sqlite3.connect("plantas.db")
-    cursor = conn.cursor()
+    db_url = get_db_url()
+    if db_url and psycopg2 is not None:
+        conn = psycopg2.connect(db_url)
+        tipo = "postgres"
+    else:
+        conn = sqlite3.connect("plantas.db")
+        tipo = "sqlite"
 
-    cursor.execute("""
+    cursor = conn.cursor()
+    id_col = "SERIAL PRIMARY KEY" if tipo == "postgres" else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    num_col = "DOUBLE PRECISION" if tipo == "postgres" else "REAL"
+
+    cursor.execute(f"""
         CREATE TABLE IF NOT EXISTS insumos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             nome TEXT NOT NULL,
             categoria TEXT NOT NULL,
             unidade TEXT NOT NULL,
-            quantidade REAL NOT NULL,
-            custo_unitario REAL NOT NULL,
+            quantidade {num_col} NOT NULL,
+            custo_unitario {num_col} NOT NULL,
             foto TEXT
         )
     """)
-    cursor.execute("PRAGMA table_info(insumos)")
-    if "foto" not in [col[1] for col in cursor.fetchall()]:
-        cursor.execute("ALTER TABLE insumos ADD COLUMN foto TEXT")
 
-    cursor.execute("""
+    cursor.execute(f"""
         CREATE TABLE IF NOT EXISTS fornecedores (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             nome TEXT NOT NULL,
             telefone TEXT NOT NULL,
             tipo_produto TEXT NOT NULL
         )
     """)
 
-    cursor.execute("""
+    cursor.execute(f"""
         CREATE TABLE IF NOT EXISTS eventos (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             nome_evento TEXT NOT NULL,
             data_evento TEXT NOT NULL,
             local_evento TEXT,
@@ -123,46 +136,55 @@ def conectar_banco():
         )
     """)
 
-    cursor.execute("""
+    cursor.execute(f"""
         CREATE TABLE IF NOT EXISTS vendas (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             data_venda TEXT NOT NULL,
             produto TEXT NOT NULL,
-            quantidade REAL NOT NULL,
-            valor_total REAL NOT NULL,
+            quantidade {num_col} NOT NULL,
+            valor_total {num_col} NOT NULL,
             forma_pagamento TEXT,
             insumo_id INTEGER
         )
     """)
-    # Garante que bancos antigos recebam a coluna insumo_id para estorno automático
-    cursor.execute("PRAGMA table_info(vendas)")
-    if "insumo_id" not in [col[1] for col in cursor.fetchall()]:
-        cursor.execute("ALTER TABLE vendas ADD COLUMN insumo_id INTEGER")
 
     conn.commit()
-    return conn
+    cursor.close()
+    return conn, tipo
 
-def salvar_imagem(arquivo_upload):
+def ler_tabela(query, conn):
+    cursor = conn.cursor()
+    cursor.execute(query)
+    colunas = [desc[0] for desc in cursor.description]
+    dados = cursor.fetchall()
+    cursor.close()
+    return pd.DataFrame(dados, columns=colunas)
+
+def salvar_imagem_banco(arquivo_upload):
     if arquivo_upload is None:
         return None
-    extensao = os.path.splitext(arquivo_upload.name)[1]
-    nome_arquivo = f"{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}{extensao}"
-    caminho = os.path.join(PASTA_FOTOS, nome_arquivo)
-    with open(caminho, "wb") as f:
-        f.write(arquivo_upload.getbuffer())
-    return caminho
-
-def imagem_para_base64(caminho):
-    if not caminho or not os.path.exists(caminho):
-        return None
-    extensao = os.path.splitext(caminho)[1].lower().replace(".", "")
+    extensao = os.path.splitext(arquivo_upload.name)[1].lower().replace(".", "")
     if extensao == "jpg":
         extensao = "jpeg"
-    with open(caminho, "rb") as f:
-        dados = base64.b64encode(f.read()).decode()
+    dados = base64.b64encode(arquivo_upload.getvalue()).decode()
     return f"data:image/{extensao};base64,{dados}"
 
-conn = conectar_banco()
+def obter_src_imagem(valor_foto):
+    if not valor_foto:
+        return None
+    if str(valor_foto).startswith("data:image"):
+        return valor_foto
+    if os.path.exists(str(valor_foto)):
+        extensao = os.path.splitext(str(valor_foto))[1].lower().replace(".", "")
+        if extensao == "jpg":
+            extensao = "jpeg"
+        with open(valor_foto, "rb") as f:
+            dados = base64.b64encode(f.read()).decode()
+        return f"data:image/{extensao};base64,{dados}"
+    return None
+
+conn, DB_TIPO = conectar_banco()
+PH = "%s" if DB_TIPO == "postgres" else "?"
 
 # 4. BARRA LATERAL (SIDEBAR)
 with st.sidebar:
@@ -184,7 +206,7 @@ with st.sidebar:
     )
 
     st.divider()
-    df_ev_side = pd.read_sql_query("SELECT nome_evento, data_evento FROM eventos ORDER BY data_evento ASC", conn)
+    df_ev_side = ler_tabela("SELECT nome_evento, data_evento FROM eventos ORDER BY data_evento ASC", conn)
     if not df_ev_side.empty:
         df_ev_side["dt"] = pd.to_datetime(df_ev_side["data_evento"]).dt.date
         futuros_side = df_ev_side[df_ev_side["dt"] >= date.today()]
@@ -192,6 +214,13 @@ with st.sidebar:
             prox = futuros_side.iloc[0]
             st.caption("PRÓXIMO EVENTO")
             st.markdown(f"**{prox['nome_evento']}**\n\n🗓️ {prox['dt'].strftime('%d/%m/%Y')}")
+            st.divider()
+
+    st.caption(f"👤 Olá, {st.session_state.usuario_nome}")
+    if st.button("🚪 Sair do Sistema", use_container_width=True):
+        st.session_state.logado = False
+        st.session_state.usuario_nome = ""
+        st.rerun()
 
 # ==============================================================================
 # PÁGINA 1: ESTOQUE & CATÁLOGO VISUAL
@@ -200,8 +229,8 @@ if menu == "🌿 Estoque & Catálogo":
     st.markdown("<h1>🌿 Estoque & Catálogo do Ateliê</h1>", unsafe_allow_html=True)
     st.caption("Gerencie seus arranjos prontos, vasos, mudas e insumos com visualização fotográfica.")
 
-    df_est = pd.read_sql_query(
-        "SELECT id AS ID, foto AS Foto, nome AS Item, categoria AS Categoria, quantidade AS Qtd, unidade AS Unidade, custo_unitario AS Custo FROM insumos ORDER BY id DESC",
+    df_est = ler_tabela(
+        "SELECT id AS \"ID\", foto AS \"Foto\", nome AS \"Item\", categoria AS \"Categoria\", quantidade AS \"Qtd\", unidade AS \"Unidade\", custo_unitario AS \"Custo\" FROM insumos ORDER BY id DESC",
         conn
     )
 
@@ -232,13 +261,14 @@ if menu == "🌿 Estoque & Catálogo":
                 if nome.strip() == "":
                     st.error("Digite o nome do item.")
                 else:
-                    caminho_foto = salvar_imagem(foto_upload)
+                    foto_b64 = salvar_imagem_banco(foto_upload)
                     cursor = conn.cursor()
                     cursor.execute(
-                        "INSERT INTO insumos (nome, categoria, unidade, quantidade, custo_unitario, foto) VALUES (?, ?, ?, ?, ?, ?)",
-                        (nome.strip(), categoria, unidade, quantidade, custo, caminho_foto)
+                        f"INSERT INTO insumos (nome, categoria, unidade, quantidade, custo_unitario, foto) VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
+                        (nome.strip(), categoria, unidade, float(quantidade), float(custo), foto_b64)
                     )
                     conn.commit()
+                    cursor.close()
                     st.success(f"'{nome}' adicionado ao catálogo!")
                     st.rerun()
 
@@ -252,8 +282,9 @@ if menu == "🌿 Estoque & Catálogo":
             for idx, row in df_est.iterrows():
                 with cols[idx % 3]:
                     with st.container(border=True):
-                        if row["Foto"] and os.path.exists(row["Foto"]):
-                            st.image(row["Foto"], use_container_width=True)
+                        src_img = obter_src_imagem(row["Foto"])
+                        if src_img:
+                            st.image(src_img, use_container_width=True)
                         else:
                             st.markdown(
                                 "<div style='height:180px; background:#F2EFE9; border-radius:8px; display:flex; align-items:center; justify-content:center; color:#8A857C;'>Sem foto cadastrada</div>",
@@ -266,7 +297,7 @@ if menu == "🌿 Estoque & Catálogo":
         else:
             df_tab = df_est.copy()
             df_tab["Total (R$)"] = df_tab["Qtd"] * df_tab["Custo"]
-            df_tab["Foto"] = df_tab["Foto"].apply(imagem_para_base64)
+            df_tab["Foto"] = df_tab["Foto"].apply(obter_src_imagem)
             st.dataframe(
                 df_tab,
                 use_container_width=True,
@@ -291,11 +322,12 @@ if menu == "🌿 Estoque & Catálogo":
                 if st.button("Atualizar Item"):
                     cursor = conn.cursor()
                     if nova_foto is not None:
-                        cam = salvar_imagem(nova_foto)
-                        cursor.execute("UPDATE insumos SET quantidade = ?, foto = ? WHERE id = ?", (nova_qtd, cam, int(item_sel["ID"])))
+                        foto_b64 = salvar_imagem_banco(nova_foto)
+                        cursor.execute(f"UPDATE insumos SET quantidade = {PH}, foto = {PH} WHERE id = {PH}", (float(nova_qtd), foto_b64, int(item_sel["ID"])))
                     else:
-                        cursor.execute("UPDATE insumos SET quantidade = ? WHERE id = ?", (nova_qtd, int(item_sel["ID"])))
+                        cursor.execute(f"UPDATE insumos SET quantidade = {PH} WHERE id = {PH}", (float(nova_qtd), int(item_sel["ID"])))
                     conn.commit()
+                    cursor.close()
                     st.success("Item atualizado!")
                     st.rerun()
 
@@ -306,7 +338,7 @@ elif menu == "💰 Minhas Finanças":
     st.markdown("<h1>💰 Minhas Finanças & Vendas</h1>", unsafe_allow_html=True)
     st.caption("Acompanhe o faturamento mensal, registre vendas e corrija ou cancele lançamentos com estorno automático.")
 
-    df_itens_venda = pd.read_sql_query("SELECT id, nome, quantidade FROM insumos ORDER BY nome", conn)
+    df_itens_venda = ler_tabela("SELECT id, nome, quantidade FROM insumos ORDER BY nome", conn)
     lista_produtos = ["Outro item (digitar manualmente)"] + [f"{r['id']} - {r['nome']} (Disp: {r['quantidade']:.0f})" for _, r in df_itens_venda.iterrows()]
 
     with st.expander("➕ Registrar Nova Venda", expanded=True):
@@ -332,17 +364,18 @@ elif menu == "💰 Minhas Finanças":
                 else:
                     insumo_id_salvo = int(item_escolhido.split(" - ")[0])
                     nome_final = item_escolhido.split(" - ")[1].split(" (Disp:")[0]
-                    cursor.execute("UPDATE insumos SET quantidade = MAX(0, quantidade - ?) WHERE id = ?", (v_qtd, insumo_id_salvo))
+                    cursor.execute(f"UPDATE insumos SET quantidade = GREATEST(0, quantidade - {PH}) WHERE id = {PH}" if DB_TIPO == "postgres" else f"UPDATE insumos SET quantidade = MAX(0, quantidade - {PH}) WHERE id = {PH}", (float(v_qtd), insumo_id_salvo))
 
                 cursor.execute(
-                    "INSERT INTO vendas (data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id) VALUES (?, ?, ?, ?, ?, ?)",
-                    (v_data.strftime("%Y-%m-%d"), nome_final, v_qtd, v_valor, v_pagto, insumo_id_salvo)
+                    f"INSERT INTO vendas (data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id) VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
+                    (v_data.strftime("%Y-%m-%d"), nome_final, float(v_qtd), float(v_valor), v_pagto, insumo_id_salvo)
                 )
                 conn.commit()
+                cursor.close()
                 st.success(f"Venda de '{nome_final}' registrada!")
                 st.rerun()
 
-    df_vendas = pd.read_sql_query("SELECT id, data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id FROM vendas ORDER BY id DESC", conn)
+    df_vendas = ler_tabela("SELECT id, data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id FROM vendas ORDER BY id DESC", conn)
 
     if df_vendas.empty:
         st.info("Nenhuma venda registrada ainda.")
@@ -380,7 +413,6 @@ elif menu == "💰 Minhas Finanças":
             column_config={"Valor (R$)": st.column_config.NumberColumn(format="R$ %.2f")}
         )
 
-        # --- SEÇÃO PARA CORRIGIR OU CANCELAR UMA VENDA ---
         st.write("")
         with st.expander("✏️ Corrigir ou Cancelar uma Venda Lançada"):
             opcoes_vendas = {
@@ -408,19 +440,21 @@ elif menu == "💰 Minhas Finanças":
                     if st.form_submit_button("💾 Salvar Correção"):
                         cursor = conn.cursor()
                         if pd.notna(v_sel["insumo_id"]):
-                            diferenca_qtd = e_qtd - float(v_sel["quantidade"])
+                            diferenca_qtd = float(e_qtd) - float(v_sel["quantidade"])
                             if diferenca_qtd != 0:
+                                func_min = "GREATEST" if DB_TIPO == "postgres" else "MAX"
                                 cursor.execute(
-                                    "UPDATE insumos SET quantidade = MAX(0, quantidade - ?) WHERE id = ?",
+                                    f"UPDATE insumos SET quantidade = {func_min}(0, quantidade - {PH}) WHERE id = {PH}",
                                     (diferenca_qtd, int(v_sel["insumo_id"]))
                                 )
 
-                        cursor.execute("""
+                        cursor.execute(f"""
                             UPDATE vendas
-                            SET data_venda = ?, produto = ?, quantidade = ?, valor_total = ?, forma_pagamento = ?
-                            WHERE id = ?
-                        """, (e_data.strftime("%Y-%m-%d"), e_prod.strip(), e_qtd, e_val, e_pag, int(v_sel["id"])))
+                            SET data_venda = {PH}, produto = {PH}, quantidade = {PH}, valor_total = {PH}, forma_pagamento = {PH}
+                            WHERE id = {PH}
+                        """, (e_data.strftime("%Y-%m-%d"), e_prod.strip(), float(e_qtd), float(e_val), e_pag, int(v_sel["id"])))
                         conn.commit()
+                        cursor.close()
                         st.success("Venda corrigida com sucesso!")
                         st.rerun()
 
@@ -431,11 +465,12 @@ elif menu == "💰 Minhas Finanças":
                     cursor = conn.cursor()
                     if pd.notna(v_sel["insumo_id"]):
                         cursor.execute(
-                            "UPDATE insumos SET quantidade = quantidade + ? WHERE id = ?",
+                            f"UPDATE insumos SET quantidade = quantidade + {PH} WHERE id = {PH}",
                             (float(v_sel["quantidade"]), int(v_sel["insumo_id"]))
                         )
-                    cursor.execute("DELETE FROM vendas WHERE id = ?", (int(v_sel["id"]),))
+                    cursor.execute(f"DELETE FROM vendas WHERE id = {PH}", (int(v_sel["id"]),))
                     conn.commit()
+                    cursor.close()
                     st.success("Venda cancelada e estoque estornado!")
                     st.rerun()
 
@@ -460,14 +495,15 @@ elif menu == "📅 Meus Eventos":
                 else:
                     cursor = conn.cursor()
                     cursor.execute(
-                        "INSERT INTO eventos (nome_evento, data_evento, local_evento, observacoes) VALUES (?, ?, ?, ?)",
+                        f"INSERT INTO eventos (nome_evento, data_evento, local_evento, observacoes) VALUES ({PH}, {PH}, {PH}, {PH})",
                         (ev_nome.strip(), ev_data.strftime("%Y-%m-%d"), ev_local.strip(), ev_obs.strip())
                     )
                     conn.commit()
+                    cursor.close()
                     st.success("Evento agendado!")
                     st.rerun()
 
-    df_ev = pd.read_sql_query("SELECT id, nome_evento, data_evento, local_evento, observacoes FROM eventos ORDER BY data_evento ASC", conn)
+    df_ev = ler_tabela("SELECT id, nome_evento, data_evento, local_evento, observacoes FROM eventos ORDER BY data_evento ASC", conn)
 
     if df_ev.empty:
         st.info("Nenhum evento marcado ainda.")
@@ -512,14 +548,15 @@ elif menu == "🤝 Meus Fornecedores":
             else:
                 cursor = conn.cursor()
                 cursor.execute(
-                    "INSERT INTO fornecedores (nome, telefone, tipo_produto) VALUES (?, ?, ?)",
+                    f"INSERT INTO fornecedores (nome, telefone, tipo_produto) VALUES ({PH}, {PH}, {PH})",
                     (f_nome.strip(), f_telefone.strip(), f_produto.strip())
                 )
                 conn.commit()
+                cursor.close()
                 st.success("Fornecedor cadastrado!")
                 st.rerun()
 
-    df_forn = pd.read_sql_query("SELECT id, nome, telefone, tipo_produto FROM fornecedores ORDER BY nome", conn)
+    df_forn = ler_tabela("SELECT id, nome, telefone, tipo_produto FROM fornecedores ORDER BY nome", conn)
 
     if df_forn.empty:
         st.info("Nenhum fornecedor cadastrado ainda.")
@@ -539,3 +576,5 @@ elif menu == "🤝 Meus Fornecedores":
                         {botao_zap}
                     </div>
                 """, unsafe_allow_html=True)
+
+conn.close()
