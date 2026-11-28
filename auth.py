@@ -8,18 +8,22 @@ try:
 except ImportError:
     psycopg2 = None
 
-def get_db_url():
-    try:
-        if "DATABASE_URL" in st.secrets:
-            return st.secrets["DATABASE_URL"]
-    except Exception:
-        pass
-    return os.environ.get("DATABASE_URL")
-
 def conectar_auth():
-    db_url = get_db_url()
-    if db_url and psycopg2 is not None:
-        return psycopg2.connect(db_url), "postgres"
+    try:
+        if "DB_HOST" in st.secrets and psycopg2 is not None:
+            conn = psycopg2.connect(
+                host=st.secrets["DB_HOST"],
+                port=st.secrets.get("DB_PORT", "6543"),
+                dbname=st.secrets.get("DB_NAME", "postgres"),
+                user=st.secrets["DB_USER"],
+                password=st.secrets["DB_PASSWORD"],
+                sslmode="require"
+            )
+            return conn, "postgres"
+        elif "DATABASE_URL" in st.secrets and psycopg2 is not None:
+            return psycopg2.connect(st.secrets["DATABASE_URL"]), "postgres"
+    except Exception as e:
+        st.error(f"Erro ao conectar no Supabase: {e}")
     return sqlite3.connect("plantas.db"), "sqlite"
 
 def gerar_hash_senha(senha):
