@@ -19,7 +19,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-from auth import verificar_login, get_db_url
+from auth import verificar_login
 if not verificar_login():
     st.stop()
 
@@ -93,9 +93,18 @@ st.markdown("""
 
 # 3. Banco de Dados (Supabase PostgreSQL na nuvem ou SQLite local)
 def conectar_banco():
-    db_url = get_db_url()
-    if db_url and psycopg2 is not None:
-        conn = psycopg2.connect(db_url)
+    if "DB_HOST" in st.secrets and psycopg2 is not None:
+        conn = psycopg2.connect(
+            host=st.secrets["DB_HOST"],
+            port=st.secrets.get("DB_PORT", "6543"),
+            dbname=st.secrets.get("DB_NAME", "postgres"),
+            user=st.secrets["DB_USER"],
+            password=st.secrets["DB_PASSWORD"],
+            sslmode="require"
+        )
+        tipo = "postgres"
+    elif "DATABASE_URL" in st.secrets and psycopg2 is not None:
+        conn = psycopg2.connect(st.secrets["DATABASE_URL"])
         tipo = "postgres"
     else:
         conn = sqlite3.connect("plantas.db")
