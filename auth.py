@@ -3,48 +3,85 @@ import sqlite3
 import hashlib
 import streamlit as st
 
+try:
+    import psycopg2
+except ImportError:
+    psycopg2 = None
+
+def get_db_url():
+    try:
+        if "DATABASE_URL" in st.secrets:
+            return st.secrets["DATABASE_URL"]
+    except Exception:
+        pass
+    return os.environ.get("DATABASE_URL")
+
+def conectar_auth():
+    db_url = get_db_url()
+    if db_url and psycopg2 is not None:
+        return psycopg2.connect(db_url), "postgres"
+    return sqlite3.connect("plantas.db"), "sqlite"
+
 def gerar_hash_senha(senha):
     salt = "bem_decor_artes_2026"
     return hashlib.sha256((senha + salt).encode("utf-8")).hexdigest()
 
 def inicializar_tabela_usuarios():
-    conn = sqlite3.connect("plantas.db")
+    conn, tipo = conectar_auth()
     cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS usuarios (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            nome TEXT NOT NULL,
-            usuario TEXT UNIQUE NOT NULL,
-            senha_hash TEXT NOT NULL
-        )
-    """)
+    if tipo == "postgres":
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS usuarios (
+                id SERIAL PRIMARY KEY,
+                nome TEXT NOT NULL,
+                usuario TEXT UNIQUE NOT NULL,
+                senha_hash TEXT NOT NULL
+            )
+        """)
+    else:
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS usuarios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nome TEXT NOT NULL,
+                usuario TEXT UNIQUE NOT NULL,
+                senha_hash TEXT NOT NULL
+            )
+        """)
     conn.commit()
+    cursor.close()
     conn.close()
 
 def autenticar_usuario(usuario, senha):
-    conn = sqlite3.connect("plantas.db")
+    conn, tipo = conectar_auth()
     cursor = conn.cursor()
+    ph = "%s" if tipo == "postgres" else "?"
     cursor.execute(
-        "SELECT id, nome, usuario FROM usuarios WHERE usuario = ? AND senha_hash = ?",
+        f"SELECT id, nome, usuario FROM usuarios WHERE usuario = {ph} AND senha_hash = {ph}",
         (usuario.strip().lower(), gerar_hash_senha(senha))
     )
     resultado = cursor.fetchone()
+    cursor.close()
     conn.close()
     return resultado
 
 def cadastrar_usuario(nome, usuario, senha):
-    conn = sqlite3.connect("plantas.db")
+    conn, tipo = conectar_auth()
     cursor = conn.cursor()
+    ph = "%s" if tipo == "postgres" else "?"
     try:
         cursor.execute(
-            "INSERT INTO usuarios (nome, usuario, senha_hash) VALUES (?, ?, ?)",
+            f"INSERT INTO usuarios (nome, usuario, senha_hash) VALUES ({ph}, {ph}, {ph})",
             (nome.strip(), usuario.strip().lower(), gerar_hash_senha(senha))
         )
         conn.commit()
         return True, "Usuário cadastrado com sucesso! Agora faça login na aba 'Entrar'."
-    except sqlite3.IntegrityError:
-        return False, "Este nome de usuário já existe. Escolha outro."
+    except Exception as e:
+        conn.rollback()
+        if "unique" in str(e).lower() or "duplicate" in str(e).lower():
+            return False, "Este nome de usuário já existe. Escolha outro."
+        return False, f"Erro ao cadastrar: {e}"
     finally:
+        cursor.close()
         conn.close()
 
 def verificar_login():
@@ -54,11 +91,9 @@ def verificar_login():
         st.session_state.logado = False
         st.session_state.usuario_nome = ""
 
-    # Se já estiver logado, libera o acesso ao sistema
     if st.session_state.logado:
         return True
 
-    # Tela centralizada de Login e Cadastro
     col_esq, col_centro, col_dir = st.columns([1, 1.4, 1])
 
     with col_centro:
