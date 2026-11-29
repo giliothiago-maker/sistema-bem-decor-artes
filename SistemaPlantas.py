@@ -292,7 +292,8 @@ with st.sidebar:
             "🛠️ Engenharia de Produto",
             "💰 Minhas Finanças",
             "📅 Meus Eventos",
-            "🤝 Meus Fornecedores"
+            "🤝 Meus Fornecedores",
+            "🔐 Usuários"
         ],
         label_visibility="collapsed"
     )
@@ -336,7 +337,6 @@ if menu == "🏠 Visão Geral":
     df_all_vendas = ler_tabela("SELECT data_venda, produto, quantidade, valor_total FROM vendas", conn)
     df_all_eventos = ler_tabela("SELECT nome_evento, data_evento, local_evento FROM eventos ORDER BY data_evento ASC", conn)
 
-    # Cálculos rápidos
     fat_mes = 0.0
     pecas_mes = 0
     if not df_all_vendas.empty:
@@ -1092,5 +1092,11 @@ elif menu == "🤝 Meus Fornecedores":
                         {botao_zap}
                     </div>
                 """, unsafe_allow_html=True)
+
+# ==============================================================================
+# PÁGINA 7: GERENCIAMENTO DE USUÁRIOS (APENAS LOGADO)
+# ==============================================================================
+elif menu == "🔐 Usuários":
+    renderizar_gerenciamento_usuarios()
 
 conn.close()
