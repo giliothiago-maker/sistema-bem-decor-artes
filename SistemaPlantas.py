@@ -157,6 +157,15 @@ def conectar_banco():
         )
     """)
 
+    cursor.execute(f"""
+        CREATE TABLE IF NOT EXISTS ficha_tecnica (
+            id {id_col},
+            produto_final_id INTEGER NOT NULL,
+            insumo_id INTEGER NOT NULL,
+            quantidade_usada {num_col} NOT NULL
+        )
+    """)
+
     conn.commit()
     cursor.close()
     return conn, tipo
@@ -210,7 +219,7 @@ with st.sidebar:
 
     menu = st.radio(
         "NAVEGAÇÃO",
-        ["🌿 Estoque & Catálogo", "💰 Minhas Finanças", "📅 Meus Eventos", "🤝 Meus Fornecedores"],
+        ["🌿 Estoque & Catálogo", "🛠️ Engenharia de Produto", "💰 Minhas Finanças", "📅 Meus Eventos", "🤝 Meus Fornecedores"],
         label_visibility="collapsed"
     )
 
@@ -341,7 +350,140 @@ if menu == "🌿 Estoque & Catálogo":
                     st.rerun()
 
 # ==============================================================================
-# PÁGINA 2: MINHAS FINANÇAS (COM CORREÇÃO E CANCELAMENTO DE VENDA)
+# PÁGINA 2: ENGENHARIA DE PRODUTO (FICHA TÉCNICA & CUSTOS)
+# ==============================================================================
+elif menu == "🛠️ Engenharia de Produto":
+    st.markdown("<h1>🛠️ Engenharia de Produto & Ficha Técnica</h1>", unsafe_allow_html=True)
+    st.caption("Monte a composição de cada arranjo ou kokedama para descobrir o custo exato de produção e margem de lucro.")
+
+    df_insumos_all = ler_tabela("SELECT id, nome, categoria, unidade, custo_unitario FROM insumos ORDER BY nome", conn)
+
+    if df_insumos_all.empty:
+        st.warning("Cadastre primeiro seus produtos finais e insumos na aba 'Estoque & Catálogo' para montar as fichas técnicas.")
+    else:
+        df_finais = df_insumos_all[df_insumos_all["categoria"] == "Arranjo / Produto Final"]
+        if df_finais.empty:
+            st.info("Dica: Cadastre seus produtos prontos com a categoria 'Arranjo / Produto Final' no Estoque para organizá-los aqui. Por enquanto, listando todos os itens:")
+            df_finais = df_insumos_all
+
+        opcoes_finais = {f"{r['id']} - {r['nome']}": r for _, r in df_finais.iterrows()}
+        prod_escolhido_str = st.selectbox("Selecione o Produto Final para gerenciar a receita:", list(opcoes_finais.keys()))
+        prod_final = opcoes_finais[prod_escolhido_str]
+        prod_final_id = int(prod_final["id"])
+
+        st.divider()
+
+        df_ficha = ler_tabela(f"""
+            SELECT 
+                ft.id AS "ID_Ficha",
+                i.nome AS "Componente",
+                i.categoria AS "Categoria",
+                ft.quantidade_usada AS "Qtd_Usada",
+                i.unidade AS "Unidade",
+                i.custo_unitario AS "Custo_Unit",
+                (ft.quantidade_usada * i.custo_unitario) AS "Subtotal"
+            FROM ficha_tecnica ft
+            JOIN insumos i ON ft.insumo_id = i.id
+            WHERE ft.produto_final_id = {prod_final_id}
+            ORDER BY ft.id ASC
+        """, conn)
+
+        custo_total_producao = df_ficha["Subtotal"].sum() if not df_ficha.empty else 0.0
+
+        with st.expander("➕ Adicionar Componente / Insumo na Receita", expanded=True):
+            df_componentes_disp = df_insumos_all[df_insumos_all["id"] != prod_final_id]
+            if df_componentes_disp.empty:
+                st.warning("Cadastre mais insumos (vasos, mudas, substratos, embalagens) no Estoque para compor este produto.")
+            else:
+                with st.form("form_add_componente", clear_on_submit=True):
+                    c1, c2, c3 = st.columns([2, 1, 1])
+                    opcoes_comp = {
+                        f"{r['id']} - {r['nome']} (R$ {r['custo_unitario']:,.2f} / {r['unidade']})": r
+                        for _, r in df_componentes_disp.iterrows()
+                    }
+                    comp_str = c1.selectbox("Componente (Vaso, Muda, Substrato, Embalagem...):", list(opcoes_comp.keys()))
+                    qtd_comp = c2.number_input("Quantidade Usada na Peça:", min_value=0.01, step=0.5, value=1.0, format="%.2f")
+                    
+                    comp_sel = opcoes_comp[comp_str]
+                    c3.markdown(f"**Custo Unitário:**\n\nR$ {comp_sel['custo_unitario']:,.2f}")
+
+                    if st.form_submit_button("Incluir na Ficha Técnica"):
+                        cursor = conn.cursor()
+                        cursor.execute(
+                            f"INSERT INTO ficha_tecnica (produto_final_id, insumo_id, quantidade_usada) VALUES ({PH}, {PH}, {PH})",
+                            (prod_final_id, int(comp_sel["id"]), float(qtd_comp))
+                        )
+                        conn.commit()
+                        cursor.close()
+                        st.success(f"'{comp_sel['nome']}' adicionado à composição de '{prod_final['nome']}'!")
+                        st.rerun()
+
+        st.subheader(f"📋 Composição de Custos: {prod_final['nome']}")
+
+        if df_ficha.empty:
+            st.info("Nenhum componente adicionado ainda. Use o formulário acima para montar a lista de materiais desta peça.")
+        else:
+            st.dataframe(
+                df_ficha[["ID_Ficha", "Componente", "Categoria", "Qtd_Usada", "Unidade", "Custo_Unit", "Subtotal"]].rename(
+                    columns={
+                        "ID_Ficha": "ID",
+                        "Qtd_Usada": "Qtd Usada",
+                        "Custo_Unit": "Custo Unit. (R$)",
+                        "Subtotal": "Custo na Peça (R$)"
+                    }
+                ),
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Custo Unit. (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                    "Custo na Peça (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                }
+            )
+
+            with st.expander("🗑️ Remover um componente desta ficha"):
+                opcoes_rem = {f"ID #{r['ID_Ficha']} - {r['Componente']} ({r['Qtd_Usada']} {r['Unidade']})": int(r["ID_Ficha"]) for _, r in df_ficha.iterrows()}
+                rem_esc = st.selectbox("Selecione o componente para remover:", list(opcoes_rem.keys()))
+                if st.button("Remover Componente"):
+                    cursor = conn.cursor()
+                    cursor.execute(f"DELETE FROM ficha_tecnica WHERE id = {PH}", (opcoes_rem[rem_esc],))
+                    conn.commit()
+                    cursor.close()
+                    st.success("Componente removido!")
+                    st.rerun()
+
+            st.divider()
+
+            st.subheader("💲 Formação de Preço & Margem")
+            col_p1, col_p2, col_p3, col_p4 = st.columns(4)
+
+            col_p1.metric("Custo Total de Produção", f"R$ {custo_total_producao:,.2f}")
+            preco_sugerido = col_p2.number_input(
+                "Preço de Venda Pretendido (R$):",
+                min_value=0.0,
+                value=float(round(custo_total_producao * 2.5, 2)) if custo_total_producao > 0 else 50.0,
+                step=5.0,
+                format="%.2f"
+            )
+            lucro_liquido = preco_sugerido - custo_total_producao
+            margem_pct = ((lucro_liquido / preco_sugerido) * 100) if preco_sugerido > 0 else 0.0
+
+            col_p3.metric("Lucro Líquido por Peça", f"R$ {lucro_liquido:,.2f}")
+            col_p4.metric("Margem de Lucro", f"{margem_pct:.1f}%")
+
+            st.write("")
+            if st.button("💾 Atualizar Custo Unitário deste Produto no Estoque"):
+                cursor = conn.cursor()
+                cursor.execute(
+                    f"UPDATE insumos SET custo_unitario = {PH} WHERE id = {PH}",
+                    (float(custo_total_producao), prod_final_id)
+                )
+                conn.commit()
+                cursor.close()
+                st.success(f"Custo unitário de '{prod_final['nome']}' atualizado para R$ {custo_total_producao:,.2f} no Estoque!")
+                st.rerun()
+
+# ==============================================================================
+# PÁGINA 3: MINHAS FINANÇAS (COM CORREÇÃO E CANCELAMENTO DE VENDA)
 # ==============================================================================
 elif menu == "💰 Minhas Finanças":
     st.markdown("<h1>💰 Minhas Finanças & Vendas</h1>", unsafe_allow_html=True)
@@ -484,7 +626,7 @@ elif menu == "💰 Minhas Finanças":
                     st.rerun()
 
 # ==============================================================================
-# PÁGINA 3: MEUS EVENTOS
+# PÁGINA 4: MEUS EVENTOS
 # ==============================================================================
 elif menu == "📅 Meus Eventos":
     st.markdown("<h1>📅 Calendário de Eventos & Feiras</h1>", unsafe_allow_html=True)
@@ -539,7 +681,7 @@ elif menu == "📅 Meus Eventos":
                 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# PÁGINA 4: MEUS FORNECEDORES
+# PÁGINA 5: MEUS FORNECEDORES
 # ==============================================================================
 elif menu == "🤝 Meus Fornecedores":
     st.markdown("<h1>🤝 Meus Fornecedores</h1>", unsafe_allow_html=True)
