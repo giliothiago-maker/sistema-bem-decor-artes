@@ -413,4 +413,377 @@ elif menu == "🛠️ Engenharia de Produto":
                 with st.form("form_novo_componente_ficha", clear_on_submit=True):
                     nc1, nc2, nc3 = st.columns([2, 1, 1])
                     comp_nome = nc1.text_input("Nome do Componente (ex: Terra Vegetal, Vaso P, Embalagem):")
-                    comp_cat
+                    comp_cat = nc2.selectbox("Categoria:", ["Vaso", "Muda / Planta", "Substrato / Pedra", "Embalagem / Decoração"])
+                    comp_unid = nc3.selectbox("Unidade:", ["Unidade (un)", "Gramas (g)", "Litros (L)", "Pacote"])
+
+                    nc4, nc5, nc6 = st.columns(3)
+                    comp_custo_unit = nc4.number_input("Custo Unitário do Insumo (R$):", min_value=0.0, step=0.10, format="%.2f")
+                    comp_qtd_usada = nc5.number_input("Quantidade Usada nesta Peça:", min_value=0.01, step=0.5, value=1.0, format="%.2f")
+                    comp_qtd_estoque = nc6.number_input("Qtd Comprada p/ Estoque (opcional):", min_value=0.0, step=1.0, value=0.0)
+
+                    if st.form_submit_button("Salvar Componente e Incluir na Receita"):
+                        if not comp_nome.strip():
+                            st.error("Digite o nome do componente.")
+                        else:
+                            cursor = conn.cursor()
+                            if DB_TIPO == "postgres":
+                                cursor.execute(
+                                    f"INSERT INTO insumos (nome, categoria, unidade, quantidade, custo_unitario, foto) VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH}) RETURNING id",
+                                    (comp_nome.strip(), comp_cat, comp_unid, float(comp_qtd_estoque), float(comp_custo_unit), None)
+                                )
+                                novo_insumo_id = cursor.fetchone()[0]
+                            else:
+                                cursor.execute(
+                                    f"INSERT INTO insumos (nome, categoria, unidade, quantidade, custo_unitario, foto) VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
+                                    (comp_nome.strip(), comp_cat, comp_unid, float(comp_qtd_estoque), float(comp_custo_unit), None)
+                                )
+                                novo_insumo_id = cursor.lastrowid
+
+                            cursor.execute(
+                                f"INSERT INTO ficha_tecnica (produto_final_id, insumo_id, quantidade_usada) VALUES ({PH}, {PH}, {PH})",
+                                (prod_final_id, int(novo_insumo_id), float(comp_qtd_usada))
+                            )
+                            conn.commit()
+                            cursor.close()
+                            st.success(f"'{comp_nome}' cadastrado e incluído na receita de '{prod_final['nome']}'!")
+                            st.rerun()
+
+            with tab_existente_comp:
+                df_componentes_disp = df_insumos_all[df_insumos_all["id"] != prod_final_id]
+                if df_componentes_disp.empty:
+                    st.info("Nenhum outro item cadastrado ainda. Use a aba ao lado para criar o primeiro componente.")
+                else:
+                    with st.form("form_add_componente", clear_on_submit=True):
+                        c1, c2, c3 = st.columns([2, 1, 1])
+                        opcoes_comp = {
+                            f"{r['id']} - {r['nome']} (R$ {r['custo_unitario']:,.2f} / {r['unidade']})": r
+                            for _, r in df_componentes_disp.iterrows()
+                        }
+                        comp_str = c1.selectbox("Componente já cadastrado:", list(opcoes_comp.keys()))
+                        qtd_comp = c2.number_input("Quantidade Usada na Peça:", min_value=0.01, step=0.5, value=1.0, format="%.2f")
+                        
+                        comp_sel = opcoes_comp[comp_str]
+                        c3.markdown(f"**Custo Unitário:**\n\nR$ {comp_sel['custo_unitario']:,.2f}")
+
+                        if st.form_submit_button("Incluir na Ficha Técnica"):
+                            cursor = conn.cursor()
+                            cursor.execute(
+                                f"INSERT INTO ficha_tecnica (produto_final_id, insumo_id, quantidade_usada) VALUES ({PH}, {PH}, {PH})",
+                                (prod_final_id, int(comp_sel["id"]), float(qtd_comp))
+                            )
+                            conn.commit()
+                            cursor.close()
+                            st.success(f"'{comp_sel['nome']}' adicionado à composição de '{prod_final['nome']}'!")
+                            st.rerun()
+
+        st.subheader(f"📋 Composição de Custos: {prod_final['nome']}")
+
+        if df_ficha.empty:
+            st.info("Nenhum componente adicionado ainda. Use o formulário acima para montar a lista de materiais desta peça.")
+        else:
+            st.dataframe(
+                df_ficha[["ID_Ficha", "Componente", "Categoria", "Qtd_Usada", "Unidade", "Custo_Unit", "Subtotal"]].rename(
+                    columns={
+                        "ID_Ficha": "ID",
+                        "Qtd_Usada": "Qtd Usada",
+                        "Custo_Unit": "Custo Unit. (R$)",
+                        "Subtotal": "Custo na Peça (R$)"
+                    }
+                ),
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Custo Unit. (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                    "Custo na Peça (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                }
+            )
+
+            with st.expander("🗑️ Remover um componente desta ficha"):
+                opcoes_rem = {f"ID #{r['ID_Ficha']} - {r['Componente']} ({r['Qtd_Usada']} {r['Unidade']})": int(r["ID_Ficha"]) for _, r in df_ficha.iterrows()}
+                rem_esc = st.selectbox("Selecione o componente para remover:", list(opcoes_rem.keys()))
+                if st.button("Remover Componente"):
+                    cursor = conn.cursor()
+                    cursor.execute(f"DELETE FROM ficha_tecnica WHERE id = {PH}", (opcoes_rem[rem_esc],))
+                    conn.commit()
+                    cursor.close()
+                    st.success("Componente removido!")
+                    st.rerun()
+
+            st.divider()
+
+            st.subheader("💲 Formação de Preço & Margem")
+            col_p1, col_p2, col_p3, col_p4 = st.columns(4)
+
+            col_p1.metric("Custo Total de Produção", f"R$ {custo_total_producao:,.2f}")
+            preco_sugerido = col_p2.number_input(
+                "Preço de Venda Pretendido (R$):",
+                min_value=0.0,
+                value=float(round(custo_total_producao * 2.5, 2)) if custo_total_producao > 0 else 50.0,
+                step=5.0,
+                format="%.2f"
+            )
+            lucro_liquido = preco_sugerido - custo_total_producao
+            margem_pct = ((lucro_liquido / preco_sugerido) * 100) if preco_sugerido > 0 else 0.0
+
+            col_p3.metric("Lucro Líquido por Peça", f"R$ {lucro_liquido:,.2f}")
+            col_p4.metric("Margem de Lucro", f"{margem_pct:.1f}%")
+
+            st.write("")
+            if st.button("💾 Atualizar Custo Unitário deste Produto no Estoque"):
+                cursor = conn.cursor()
+                cursor.execute(
+                    f"UPDATE insumos SET custo_unitario = {PH} WHERE id = {PH}",
+                    (float(custo_total_producao), prod_final_id)
+                )
+                conn.commit()
+                cursor.close()
+                st.success(f"Custo unitário de '{prod_final['nome']}' atualizado para R$ {custo_total_producao:,.2f} no Estoque!")
+                st.rerun()
+
+# ==============================================================================
+# PÁGINA 3: MINHAS FINANÇAS (COM CORREÇÃO E CANCELAMENTO DE VENDA)
+# ==============================================================================
+elif menu == "💰 Minhas Finanças":
+    st.markdown("<h1>💰 Minhas Finanças & Vendas</h1>", unsafe_allow_html=True)
+    st.caption("Acompanhe o faturamento mensal, registre vendas e corrija ou cancele lançamentos com estorno automático.")
+
+    df_itens_venda = ler_tabela("SELECT id, nome, quantidade FROM insumos ORDER BY nome", conn)
+    lista_produtos = ["Outro item (digitar manualmente)"] + [f"{r['id']} - {r['nome']} (Disp: {r['quantidade']:.0f})" for _, r in df_itens_venda.iterrows()]
+
+    with st.expander("➕ Registrar Nova Venda", expanded=True):
+        with st.form("form_venda", clear_on_submit=True):
+            v1, v2 = st.columns([2, 1])
+            item_escolhido = v1.selectbox("Produto Vendido (baixa automática no estoque):", lista_produtos)
+            produto_manual = v2.text_input("Nome do produto (se 'Outro item'):")
+
+            v3, v4, v5, v6 = st.columns(4)
+            v_data = v3.date_input("Data", value=date.today(), format="DD/MM/YYYY")
+            v_qtd = v4.number_input("Quantidade", min_value=1.0, step=1.0, value=1.0)
+            v_valor = v5.number_input("Valor Total (R$)", min_value=0.0, step=5.0, format="%.2f")
+            v_pagto = v6.selectbox("Pagamento", ["Pix", "Cartão de Crédito", "Cartão de Débito", "Dinheiro", "Link"])
+
+            if st.form_submit_button("Confirmar Venda"):
+                cursor = conn.cursor()
+                insumo_id_salvo = None
+                if item_escolhido == "Outro item (digitar manualmente)":
+                    nome_final = produto_manual.strip()
+                    if not nome_final:
+                        st.error("Informe o nome do produto.")
+                        st.stop()
+                else:
+                    insumo_id_salvo = int(item_escolhido.split(" - ")[0])
+                    nome_final = item_escolhido.split(" - ")[1].split(" (Disp:")[0]
+                    cursor.execute(f"UPDATE insumos SET quantidade = GREATEST(0, quantidade - {PH}) WHERE id = {PH}" if DB_TIPO == "postgres" else f"UPDATE insumos SET quantidade = MAX(0, quantidade - {PH}) WHERE id = {PH}", (float(v_qtd), insumo_id_salvo))
+
+                cursor.execute(
+                    f"INSERT INTO vendas (data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id) VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
+                    (v_data.strftime("%Y-%m-%d"), nome_final, float(v_qtd), float(v_valor), v_pagto, insumo_id_salvo)
+                )
+                conn.commit()
+                cursor.close()
+                st.success(f"Venda de '{nome_final}' registrada!")
+                st.rerun()
+
+    df_vendas = ler_tabela("SELECT id, data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id FROM vendas ORDER BY id DESC", conn)
+
+    if df_vendas.empty:
+        st.info("Nenhuma venda registrada ainda.")
+    else:
+        df_vendas["Mes_Ano"] = pd.to_datetime(df_vendas["data_venda"]).dt.strftime("%m/%Y")
+        meses = sorted(df_vendas["Mes_Ano"].unique(), reverse=True)
+        mes_sel = st.selectbox("Filtrar por Mês/Ano:", meses)
+        df_mes = df_vendas[df_vendas["Mes_Ano"] == mes_sel].copy()
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric(f"Faturamento ({mes_sel})", f"R$ {df_mes['valor_total'].sum():,.2f}")
+        m2.metric("Ticket Médio", f"R$ {df_mes['valor_total'].mean():,.2f}")
+        m3.metric("Peças Vendidas", f"{df_mes['quantidade'].sum():.0f}")
+
+        st.write("")
+        g1, g2 = st.columns([2, 1])
+        with g1:
+            st.subheader("📈 Vendas por Dia no Mês")
+            vendas_dia = df_mes.groupby("data_venda")["valor_total"].sum()
+            st.bar_chart(vendas_dia, color="#556147")
+
+        with g2:
+            st.subheader("💳 Por Forma de Pagamento")
+            pagto_grp = df_mes.groupby("forma_pagamento")["valor_total"].sum().reset_index()
+            st.dataframe(pagto_grp, use_container_width=True, hide_index=True, column_config={"valor_total": st.column_config.NumberColumn("Total", format="R$ %.2f")})
+
+        st.subheader("Histórico Detalhado do Mês")
+        df_mes["Data"] = pd.to_datetime(df_mes["data_venda"]).dt.strftime("%d/%m/%Y")
+        st.dataframe(
+            df_mes[["id", "Data", "produto", "quantidade", "valor_total", "forma_pagamento"]].rename(
+                columns={"id": "ID", "produto": "Produto", "quantidade": "Qtd", "valor_total": "Valor (R$)", "forma_pagamento": "Pagamento"}
+            ),
+            use_container_width=True,
+            hide_index=True,
+            column_config={"Valor (R$)": st.column_config.NumberColumn(format="R$ %.2f")}
+        )
+
+        st.write("")
+        with st.expander("✏️ Corrigir ou Cancelar uma Venda Lançada"):
+            opcoes_vendas = {
+                f"ID #{r['id']} | {pd.to_datetime(r['data_venda']).strftime('%d/%m/%Y')} — {r['produto']} ({r['quantidade']:.0f} un) — R$ {r['valor_total']:,.2f}": r
+                for _, r in df_mes.iterrows()
+            }
+            venda_escolhida_str = st.selectbox("Selecione a venda que deseja alterar ou cancelar:", list(opcoes_vendas.keys()))
+            v_sel = opcoes_vendas[venda_escolhida_str]
+
+            col_edit, col_cancel = st.columns([2, 1])
+
+            with col_edit:
+                st.markdown("**Corrigir Dados da Venda**")
+                with st.form("form_editar_venda"):
+                    e_prod = st.text_input("Nome do Produto:", value=v_sel["produto"])
+                    ec1, ec2, ec3 = st.columns(3)
+                    e_data = ec1.date_input("Data:", value=pd.to_datetime(v_sel["data_venda"]).date(), format="DD/MM/YYYY")
+                    e_qtd = ec2.number_input("Quantidade:", min_value=1.0, step=1.0, value=float(v_sel["quantidade"]))
+                    e_val = ec3.number_input("Valor Total (R$):", min_value=0.0, step=5.0, value=float(v_sel["valor_total"]), format="%.2f")
+
+                    formas_pagto = ["Pix", "Cartão de Crédito", "Cartão de Débito", "Dinheiro", "Link"]
+                    idx_pag = formas_pagto.index(v_sel["forma_pagamento"]) if v_sel["forma_pagamento"] in formas_pagto else 0
+                    e_pag = st.selectbox("Forma de Pagamento:", formas_pagto, index=idx_pag)
+
+                    if st.form_submit_button("💾 Salvar Correção"):
+                        cursor = conn.cursor()
+                        if pd.notna(v_sel["insumo_id"]):
+                            diferenca_qtd = float(e_qtd) - float(v_sel["quantidade"])
+                            if diferenca_qtd != 0:
+                                func_min = "GREATEST" if DB_TIPO == "postgres" else "MAX"
+                                cursor.execute(
+                                    f"UPDATE insumos SET quantidade = {func_min}(0, quantidade - {PH}) WHERE id = {PH}",
+                                    (diferenca_qtd, int(v_sel["insumo_id"]))
+                                )
+
+                        cursor.execute(f"""
+                            UPDATE vendas
+                            SET data_venda = {PH}, produto = {PH}, quantidade = {PH}, valor_total = {PH}, forma_pagamento = {PH}
+                            WHERE id = {PH}
+                        """, (e_data.strftime("%Y-%m-%d"), e_prod.strip(), float(e_qtd), float(e_val), e_pag, int(v_sel["id"])))
+                        conn.commit()
+                        cursor.close()
+                        st.success("Venda corrigida com sucesso!")
+                        st.rerun()
+
+            with col_cancel:
+                st.markdown("**Cancelar Venda (Estorno)**")
+                st.warning("Ao cancelar, o registro é apagado e a quantidade volta ao estoque automaticamente.")
+                if st.button("🗑️ Cancelar esta Venda", key="btn_cancelar_venda"):
+                    cursor = conn.cursor()
+                    if pd.notna(v_sel["insumo_id"]):
+                        cursor.execute(
+                            f"UPDATE insumos SET quantidade = quantidade + {PH} WHERE id = {PH}",
+                            (float(v_sel["quantidade"]), int(v_sel["insumo_id"]))
+                        )
+                    cursor.execute(f"DELETE FROM vendas WHERE id = {PH}", (int(v_sel["id"]),))
+                    conn.commit()
+                    cursor.close()
+                    st.success("Venda cancelada e estoque estornado!")
+                    st.rerun()
+
+# ==============================================================================
+# PÁGINA 4: MEUS EVENTOS
+# ==============================================================================
+elif menu == "📅 Meus Eventos":
+    st.markdown("<h1>📅 Calendário de Eventos & Feiras</h1>", unsafe_allow_html=True)
+    st.caption("Organize suas datas de exposição, feiras de artesanato e entregas especiais.")
+
+    with st.expander("➕ Agendar Nova Data", expanded=True):
+        with st.form("form_evento", clear_on_submit=True):
+            e1, e2, e3 = st.columns([2, 1, 2])
+            ev_nome = e1.text_input("Nome do Evento / Feira")
+            ev_data = e2.date_input("Data", value=date.today(), format="DD/MM/YYYY")
+            ev_local = e3.text_input("Local / Endereço")
+            ev_obs = st.text_input("Observações (horário, taxa, itens para levar)")
+
+            if st.form_submit_button("Salvar no Calendário"):
+                if ev_nome.strip() == "":
+                    st.error("Digite o nome do evento.")
+                else:
+                    cursor = conn.cursor()
+                    cursor.execute(
+                        f"INSERT INTO eventos (nome_evento, data_evento, local_evento, observacoes) VALUES ({PH}, {PH}, {PH}, {PH})",
+                        (ev_nome.strip(), ev_data.strftime("%Y-%m-%d"), ev_local.strip(), ev_obs.strip())
+                    )
+                    conn.commit()
+                    cursor.close()
+                    st.success("Evento agendado!")
+                    st.rerun()
+
+    df_ev = ler_tabela("SELECT id, nome_evento, data_evento, local_evento, observacoes FROM eventos ORDER BY data_evento ASC", conn)
+
+    if df_ev.empty:
+        st.info("Nenhum evento marcado ainda.")
+    else:
+        df_ev["Data_dt"] = pd.to_datetime(df_ev["data_evento"]).dt.date
+        hoje = date.today()
+        proximos = df_ev[df_ev["Data_dt"] >= hoje]
+
+        st.subheader("🗓️ Próximos Compromissos")
+        if proximos.empty:
+            st.info("Nenhum evento futuro cadastrado.")
+        else:
+            for _, row in proximos.iterrows():
+                dias = (row["Data_dt"] - hoje).days
+                badge_txt = "É HOJE!" if dias == 0 else ("Falta 1 dia" if dias == 1 else f"Faltam {dias} dias")
+                obs_html = f"<br><small style='color:#666;'>📝 {row['observacoes']}</small>" if row["observacoes"] else ""
+                st.markdown(f"""
+                    <div class='botanic-card'>
+                        <span class='badge-verde'>{row['Data_dt'].strftime('%d/%m/%Y')} • {badge_txt}</span>
+                        <h3 style='margin: 8px 0 4px 0;'>{row['nome_evento']}</h3>
+                        <p style='margin: 0; color: #4A4E47;'>📍 {row['local_evento'] or 'Local a definir'}</p>
+                        {obs_html}
+                    </div>
+                """, unsafe_allow_html=True)
+
+# ==============================================================================
+# PÁGINA 5: MEUS FORNECEDORES
+# ==============================================================================
+elif menu == "🤝 Meus Fornecedores":
+    st.markdown("<h1>🤝 Meus Fornecedores</h1>", unsafe_allow_html=True)
+    st.caption("Base de contatos de viveiros, ceramistas, substratos e embalagens.")
+
+    with st.form("form_fornecedor", clear_on_submit=True):
+        c1, c2, c3 = st.columns(3)
+        f_nome = c1.text_input("Nome do Fornecedor")
+        f_telefone = c2.text_input("WhatsApp / Telefone (com DDD)")
+        f_produto = c3.text_input("Tipo de Produto")
+
+        if st.form_submit_button("Salvar Fornecedor"):
+            if f_nome.strip() == "":
+                st.error("Informe o nome do fornecedor.")
+            else:
+                cursor = conn.cursor()
+                cursor.execute(
+                    f"INSERT INTO fornecedores (nome, telefone, tipo_produto) VALUES ({PH}, {PH}, {PH})",
+                    (f_nome.strip(), f_telefone.strip(), f_produto.strip())
+                )
+                conn.commit()
+                cursor.close()
+                st.success("Fornecedor cadastrado!")
+                st.rerun()
+
+    df_forn = ler_tabela("SELECT id, nome, telefone, tipo_produto FROM fornecedores ORDER BY nome", conn)
+
+    if df_forn.empty:
+        st.info("Nenhum fornecedor cadastrado ainda.")
+    else:
+        cols_f = st.columns(3)
+        for idx, row in df_forn.iterrows():
+            numeros_zap = re.sub(r"\D", "", row["telefone"])
+            link_zap = f"https://wa.me/55{numeros_zap}" if len(numeros_zap) >= 10 else ""
+            botao_zap = f"<a href='{link_zap}' target='_blank' style='display:inline-block; margin-top:10px; background:#556147; color:white; padding:6px 12px; border-radius:6px; text-decoration:none; font-size:13px;'>💬 Chamar no WhatsApp</a>" if link_zap else ""
+
+            with cols_f[idx % 3]:
+                st.markdown(f"""
+                    <div class='botanic-card'>
+                        <span class='badge-verde'>{row['tipo_produto'] or 'Geral'}</span>
+                        <h3 style='margin: 8px 0 4px 0;'>{row['nome']}</h3>
+                        <p style='margin: 0; color: #4A4E47;'>📞 {row['telefone'] or 'Sem telefone'}</p>
+                        {botao_zap}
+                    </div>
+                """, unsafe_allow_html=True)
+
+conn.close()
