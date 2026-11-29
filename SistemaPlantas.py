@@ -701,7 +701,7 @@ elif menu == "🌿 Catálogo":
                             f"<div style='margin-top:12px; padding-top:10px; border-top:1px solid #EFECE4; display:flex; justify-content:space-between; font-size:13px; color:#686D61;'><span>Custo Unitário</span><strong style='color:#1F241B; font-size:14px;'>R$ {row['Custo']:,.2f}</strong></div>",
                             unsafe_allow_html=True
                         )
-        else:
+        
         else:
             df_tab = df_filtrado.copy()
             df_tab["Total (R$)"] = df_tab["Qtd"] * df_tab["Custo"]
