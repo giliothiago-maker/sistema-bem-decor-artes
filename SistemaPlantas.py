@@ -4,6 +4,8 @@ import sqlite3
 import base64
 from datetime import datetime, date
 import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 try:
@@ -13,7 +15,7 @@ except ImportError:
 
 # 1. Configuração da página
 st.set_page_config(
-    page_title="Bem Decor Artes | Ateliê Digital",
+    page_title="Bem Decor Artes | Gestão de Ateliê",
     page_icon="🌿",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -26,104 +28,212 @@ if not verificar_login():
 PASTA_FOTOS = "fotos"
 os.makedirs(PASTA_FOTOS, exist_ok=True)
 
-# 2. CSS Personalizado — Estética Botânica Contemporânea
+# 2. DESIGN SYSTEM — ESTÉTICA BOUTIQUE BOTÂNICA DE ALTO PADRÃO
 st.markdown("""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
+    :root {
+        --bg-primary: #F8F6F1;
+        --bg-card: #FFFFFF;
+        --bg-sidebar: #F1EDE4;
+        --accent-olive: #4E5B40;
+        --accent-olive-dark: #37412C;
+        --accent-sage: #E6ECE0;
+        --accent-terracotta: #B85D43;
+        --text-main: #1F241B;
+        --text-muted: #686D61;
+        --border-subtle: #E5E0D5;
+    }
+
     html, body, [class*="css"] {
         font-family: 'Plus Jakarta Sans', sans-serif;
-        color: #262A23;
+        color: var(--text-main);
     }
 
-    /* Fundo geral suave */
     .stApp {
-        background-color: #F7F5F0;
+        background-color: var(--bg-primary);
     }
 
-    /* Barra lateral */
+    /* Ocultar marca d'água e botões técnicos padrão do Streamlit */
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+    header[data-testid="stHeader"] {
+        background: rgba(248, 246, 241, 0.85);
+        backdrop-filter: blur(8px);
+    }
+
+    /* Barra lateral refinada */
     section[data-testid="stSidebar"] {
-        background-color: #EFECE4;
-        border-right: 1px solid #E2DDD2;
+        background-color: var(--bg-sidebar);
+        border-right: 1px solid var(--border-subtle);
+    }
+    section[data-testid="stSidebar"] .stRadio > div {
+        gap: 6px;
+    }
+    section[data-testid="stSidebar"] .stRadio label {
+        background-color: transparent;
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid transparent;
+        transition: all 0.2s ease;
+        font-weight: 500;
+        color: #363B30;
+    }
+    section[data-testid="stSidebar"] .stRadio label:hover {
+        background-color: #E7E2D6;
+        color: var(--accent-olive-dark);
+    }
+    section[data-testid="stSidebar"] .stRadio label[data-checked="true"],
+    section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label:has(input:checked) {
+        background-color: var(--accent-olive) !important;
+        color: #FFFFFF !important;
+        font-weight: 600;
+        box-shadow: 0 4px 12px rgba(78, 91, 64, 0.22);
     }
 
-    h1, h2, h3, .titulo-marca {
+    /* Tipografia Editorial */
+    h1, h2, h3 {
         font-family: 'Cormorant Garamond', serif !important;
-        color: #23281E;
+        color: #1F241B;
         letter-spacing: -0.01em;
     }
 
-    /* Banner de boas-vindas / cabeçalho de página */
+    /* Cabeçalho Hero Executivo */
     .hero-banner {
-        background: linear-gradient(135deg, #556147 0%, #3E4833 100%);
+        background: linear-gradient(120deg, #4E5B40 0%, #343E29 65%, #2B3322 100%);
         color: #FAF8F5;
-        padding: 24px 28px;
-        border-radius: 18px;
-        margin-bottom: 22px;
-        box-shadow: 0 8px 24px rgba(62, 72, 51, 0.14);
+        padding: 28px 34px;
+        border-radius: 20px;
+        margin-bottom: 24px;
+        box-shadow: 0 12px 30px rgba(52, 62, 41, 0.16);
+        position: relative;
+        overflow: hidden;
+    }
+    .hero-banner::after {
+        content: "🌿";
+        position: absolute;
+        right: 28px;
+        bottom: -10px;
+        font-size: 92px;
+        opacity: 0.08;
+        pointer-events: none;
+    }
+    .hero-banner .eyebrow {
+        text-transform: uppercase;
+        font-size: 11px;
+        letter-spacing: 2.2px;
+        color: #C9D4BD;
+        font-weight: 700;
+        margin-bottom: 6px;
+        display: block;
     }
     .hero-banner h1 {
         color: #FAF8F5 !important;
         margin: 0 0 6px 0;
-        font-size: 2.1rem;
+        font-size: 2.35rem;
+        line-height: 1.15;
     }
     .hero-banner p {
-        color: #E3E8DC;
+        color: #E2E7DC;
         margin: 0;
-        font-size: 0.95rem;
+        font-size: 0.96rem;
+        max-width: 680px;
     }
 
-    /* Cartões de Métricas (KPIs) */
-    div[data-testid="stMetric"] {
-        background-color: #FFFFFF;
-        border: 1px solid #E6E1D6;
-        border-top: 4px solid #556147;
-        padding: 18px 20px;
-        border-radius: 14px;
-        box-shadow: 0 4px 14px rgba(38, 42, 35, 0.04);
-        transition: transform 0.18s ease, box-shadow 0.18s ease;
+    /* KPI Cards Customizados */
+    .kpi-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: 16px;
+        padding: 20px 22px;
+        box-shadow: 0 4px 16px rgba(31, 36, 27, 0.035);
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        height: 100%;
     }
-    div[data-testid="stMetric"]:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 8px 20px rgba(38, 42, 35, 0.08);
+    .kpi-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 10px 24px rgba(31, 36, 27, 0.07);
     }
-
-    /* Botões */
-    div.stButton > button, div.stFormSubmitButton > button {
-        background-color: #556147;
-        color: #FFFFFF;
+    .kpi-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 10px;
+    }
+    .kpi-title {
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        color: var(--text-muted);
+    }
+    .kpi-icon {
+        width: 34px;
+        height: 34px;
         border-radius: 10px;
+        background-color: var(--accent-sage);
+        color: var(--accent-olive);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 16px;
+    }
+    .kpi-icon-alert {
+        background-color: #FBEAE6;
+        color: var(--accent-terracotta);
+    }
+    .kpi-value {
+        font-size: 1.75rem;
+        font-weight: 700;
+        color: var(--text-main);
+        line-height: 1.2;
+    }
+    .kpi-sub {
+        font-size: 12px;
+        color: var(--text-muted);
+        margin-top: 6px;
+    }
+
+    /* Botões Profissionais */
+    div.stButton > button, div.stFormSubmitButton > button {
+        background-color: var(--accent-olive);
+        color: #FFFFFF;
+        border-radius: 11px;
         border: none;
-        padding: 0.55rem 1.3rem;
+        padding: 0.6rem 1.4rem;
         font-weight: 600;
         font-size: 0.9rem;
+        letter-spacing: 0.2px;
+        box-shadow: 0 3px 10px rgba(78, 91, 64, 0.18);
         transition: all 0.2s ease;
     }
     div.stButton > button:hover, div.stFormSubmitButton > button:hover {
-        background-color: #3B4430;
-        box-shadow: 0 6px 16px rgba(85, 97, 71, 0.28);
+        background-color: var(--accent-olive-dark);
+        box-shadow: 0 6px 18px rgba(55, 65, 44, 0.28);
         color: #FFFFFF;
         transform: translateY(-1px);
     }
 
-    /* Cards de conteúdo */
+    /* Cards Gerais */
     .botanic-card {
         background-color: #FFFFFF;
-        border: 1px solid #E6E1D6;
+        border: 1px solid var(--border-subtle);
         border-radius: 16px;
-        padding: 20px;
+        padding: 20px 22px;
         margin-bottom: 14px;
         box-shadow: 0 4px 14px rgba(0,0,0,0.03);
-        transition: transform 0.18s ease;
+        transition: all 0.2s ease;
     }
     .botanic-card:hover {
         transform: translateY(-2px);
+        box-shadow: 0 8px 22px rgba(0,0,0,0.06);
     }
 
     /* Badges */
     .badge-verde {
-        background-color: #E6EDE0;
-        color: #364229;
+        background-color: #E6ECE0;
+        color: #354227;
         padding: 4px 12px;
         border-radius: 999px;
         font-size: 12px;
@@ -131,7 +241,7 @@ st.markdown("""
         display: inline-block;
     }
     .badge-alerta {
-        background-color: #FCE8E4;
+        background-color: #FBEAE6;
         color: #A63A29;
         padding: 4px 12px;
         border-radius: 999px;
@@ -140,7 +250,7 @@ st.markdown("""
         display: inline-block;
     }
     .badge-neutro {
-        background-color: #EFECE4;
+        background-color: #F1EDE4;
         color: #5C584F;
         padding: 4px 12px;
         border-radius: 999px;
@@ -149,13 +259,34 @@ st.markdown("""
         display: inline-block;
     }
 
-    /* Abas mais elegantes */
+    /* Expanders e Containers */
+    div[data-testid="stExpander"] {
+        background-color: #FFFFFF;
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.02);
+    }
+
+    /* Abas */
     button[data-baseweb="tab"] {
         font-weight: 600;
-        border-radius: 8px 8px 0 0;
+        font-size: 0.92rem;
     }
     </style>
 """, unsafe_allow_html=True)
+
+def render_kpi(titulo, valor, subtitulo, icone, alerta=False):
+    classe_icone = "kpi-icon kpi-icon-alert" if alerta else "kpi-icon"
+    return f"""
+        <div class="kpi-card">
+            <div class="kpi-header">
+                <span class="kpi-title">{titulo}</span>
+                <div class="{classe_icone}">{icone}</div>
+            </div>
+            <div class="kpi-value">{valor}</div>
+            <div class="kpi-sub">{subtitulo}</div>
+        </div>
+    """
 
 # 3. Banco de Dados
 def conectar_banco():
@@ -272,16 +403,16 @@ PH = "%s" if DB_TIPO == "postgres" else "?"
 
 # 4. BARRA LATERAL (SIDEBAR)
 with st.sidebar:
-    col_l1, col_l2, col_l3 = st.columns([1, 3, 1])
+    col_l1, col_l2, col_l3 = st.columns([1, 2.6, 1])
     with col_l2:
         if os.path.exists("logo.jpg"):
             st.image("logo.jpg", use_container_width=True)
         elif os.path.exists("logo.png"):
             st.image("logo.png", use_container_width=True)
 
-    st.markdown("<h2 style='text-align: center; margin-bottom: 0; font-size: 1.5rem;'>BEM DECOR ARTES</h2>", unsafe_allow_html=True)
-    st.markdown("<p style='text-align: center; color: #556147; font-size: 11px; letter-spacing: 2.5px; font-weight: 600;'>ATELIÊ BOTÂNICO</p>", unsafe_allow_html=True)
-    st.divider()
+    st.markdown("<h2 style='text-align: center; margin-bottom: 0; font-size: 1.55rem;'>BEM DECOR ARTES</h2>", unsafe_allow_html=True)
+    st.markdown("<p style='text-align: center; color: #4E5B40; font-size: 10px; letter-spacing: 2.8px; font-weight: 700; margin-top:2px;'>ATELIÊ BOTÂNICO</p>", unsafe_allow_html=True)
+    st.write("")
 
     menu = st.radio(
         "NAVEGAÇÃO",
@@ -298,7 +429,7 @@ with st.sidebar:
         label_visibility="collapsed"
     )
 
-    st.divider()
+    st.write("")
     df_ev_side = ler_tabela("SELECT nome_evento, data_evento FROM eventos ORDER BY data_evento ASC", conn)
     if not df_ev_side.empty:
         df_ev_side["dt"] = pd.to_datetime(df_ev_side["data_evento"]).dt.date
@@ -308,15 +439,16 @@ with st.sidebar:
             dias_p = (prox["dt"] - date.today()).days
             txt_dias = "Hoje!" if dias_p == 0 else f"em {dias_p}d"
             st.markdown(f"""
-                <div style='background:#FAF8F5; border:1px solid #DDD7CA; border-radius:12px; padding:12px;'>
-                    <span style='font-size:10px; font-weight:700; color:#556147; letter-spacing:1px;'>PRÓXIMA FEIRA ({txt_dias})</span>
-                    <div style='font-weight:600; font-size:14px; margin-top:4px;'>{prox['nome_evento']}</div>
-                    <div style='font-size:12px; color:#666; margin-top:2px;'>🗓️ {prox['dt'].strftime('%d/%m/%Y')}</div>
+                <div style='background:#FFFFFF; border:1px solid #E5E0D5; border-left:4px solid #4E5B40; border-radius:12px; padding:12px 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.03);'>
+                    <span style='font-size:10px; font-weight:700; color:#4E5B40; letter-spacing:1.2px;'>PRÓXIMA FEIRA • {txt_dias.upper()}</span>
+                    <div style='font-weight:600; font-size:14px; margin-top:4px; color:#1F241B;'>{prox['nome_evento']}</div>
+                    <div style='font-size:12px; color:#686D61; margin-top:2px;'>🗓️ {prox['dt'].strftime('%d/%m/%Y')}</div>
                 </div>
             """, unsafe_allow_html=True)
             st.write("")
 
-    st.caption(f"👤 Conectado como **{st.session_state.usuario_nome}**")
+    st.markdown("---")
+    st.markdown(f"<div style='font-size:12px; color:#686D61; margin-bottom:8px;'>👤 Sessão ativa: <strong>{st.session_state.usuario_nome}</strong></div>", unsafe_allow_html=True)
     if st.button("🚪 Sair do Sistema", use_container_width=True):
         encerrar_sessao()
         st.rerun()
@@ -328,13 +460,14 @@ if menu == "🏠 Visão Geral":
     mes_atual_str = date.today().strftime("%Y-%m")
     st.markdown(f"""
         <div class="hero-banner">
-            <h1>Olá, {st.session_state.usuario_nome} 🌿</h1>
-            <p>Bem-vinda ao painel de gestão da Bem Decor Artes • {date.today().strftime('%d/%m/%Y')}</p>
+            <span class="eyebrow">PAINEL EXECUTIVO • {date.today().strftime('%d/%m/%Y')}</span>
+            <h1>Olá, {st.session_state.usuario_nome}</h1>
+            <p>Acompanhe em tempo real o faturamento, a disponibilidade do catálogo e os materiais do ateliê.</p>
         </div>
     """, unsafe_allow_html=True)
 
     df_all_insumos = ler_tabela("SELECT id, nome, categoria, quantidade, custo_unitario FROM insumos", conn)
-    df_all_vendas = ler_tabela("SELECT data_venda, produto, quantidade, valor_total FROM vendas", conn)
+    df_all_vendas = ler_tabela("SELECT data_venda, produto, quantidade, valor_total, forma_pagamento FROM vendas", conn)
     df_all_eventos = ler_tabela("SELECT nome_evento, data_evento, local_evento FROM eventos ORDER BY data_evento ASC", conn)
 
     fat_mes = 0.0
@@ -351,56 +484,101 @@ if menu == "🏠 Visão Geral":
     alertas_mat = df_mat_prima[df_mat_prima["quantidade"] <= 2] if not df_mat_prima.empty else pd.DataFrame()
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Faturamento do Mês", f"R$ {fat_mes:,.2f}")
-    c2.metric("Peças Vendidas no Mês", f"{pecas_mes} un")
-    c3.metric("Produtos Prontos p/ Venda", f"{qtd_prontos} un")
-    c4.metric("Materiais em Alerta (≤ 2)", f"{len(alertas_mat)} itens")
+    c1.markdown(render_kpi("Faturamento do Mês", f"R$ {fat_mes:,.2f}", "Receita bruta acumulada", "💰"), unsafe_allow_html=True)
+    c2.markdown(render_kpi("Peças Vendidas", f"{pecas_mes} un", "Unidades saídas no mês", "🛍️"), unsafe_allow_html=True)
+    c3.markdown(render_kpi("Pronta Entrega", f"{qtd_prontos} un", f"{len(df_prod_prontos)} modelos no catálogo", "🌿"), unsafe_allow_html=True)
+    c4.markdown(render_kpi("Alerta de Reposição", f"{len(alertas_mat)} itens", "Materiais com saldo ≤ 2", "⚠️", alerta=len(alertas_mat) > 0), unsafe_allow_html=True)
 
+    st.write("")
     st.write("")
     col_esq, col_dir = st.columns([3, 2])
 
     with col_esq:
-        st.subheader("📈 Desempenho de Vendas Recentes")
-        if df_all_vendas.empty:
-            st.info("Nenhuma venda registrada ainda. Acesse 'Minhas Finanças' para lançar a primeira!")
-        else:
-            ultimas = df_all_vendas.tail(15).groupby("data_venda")["valor_total"].sum()
-            st.bar_chart(ultimas, color="#556147")
-
-        st.subheader("⚠️ Materiais & Insumos para Repor")
-        if alertas_mat.empty:
-            st.success("Tudo em ordem! Nenhum material com estoque crítico no momento.")
-        else:
-            for _, r in alertas_mat.iterrows():
-                st.markdown(f"""
-                    <div class='botanic-card' style='padding:12px 16px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;'>
-                        <div>
-                            <strong>{r['nome']}</strong> <span class='badge-neutro'>{r['categoria']}</span>
-                        </div>
-                        <span class='badge-alerta'>Restam {r['quantidade']:.0f}</span>
-                    </div>
-                """, unsafe_allow_html=True)
-
-    with col_dir:
-        st.subheader("🗓️ Agenda de Feiras & Eventos")
-        if df_all_eventos.empty:
-            st.info("Nenhum evento agendado.")
-        else:
-            df_all_eventos["dt"] = pd.to_datetime(df_all_eventos["data_evento"]).dt.date
-            fut = df_all_eventos[df_all_eventos["dt"] >= date.today()].head(4)
-            if fut.empty:
-                st.info("Sem eventos futuros cadastrados.")
+        with st.container(border=True):
+            st.subheader("📈 Evolução de Vendas Recentes")
+            if df_all_vendas.empty:
+                st.info("Nenhuma venda registrada ainda. Acesse 'Minhas Finanças' para lançar a primeira!")
             else:
-                for _, ev in fut.iterrows():
-                    dias = (ev["dt"] - date.today()).days
-                    tag = "HOJE" if dias == 0 else f"Faltam {dias} dias"
+                ultimas = df_all_vendas.tail(20).groupby("data_venda", as_index=False)["valor_total"].sum()
+                ultimas["Data"] = pd.to_datetime(ultimas["data_venda"]).dt.strftime("%d/%m")
+                fig_vendas = px.bar(
+                    ultimas,
+                    x="Data",
+                    y="valor_total",
+                    text_auto=".2s",
+                    color_discrete_sequence=["#4E5B40"]
+                )
+                fig_vendas.update_traces(
+                    marker_cornerradius=8,
+                    hovertemplate="<b>Data:</b> %{x}<br><b>Faturamento:</b> R$ %{y:,.2f}<extra></extra>"
+                )
+                fig_vendas.update_layout(
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    xaxis_title="",
+                    yaxis_title="Faturamento (R$)",
+                    height=290,
+                    margin=dict(l=10, r=10, t=10, b=10),
+                    yaxis=dict(gridcolor="#EFECE4")
+                )
+                st.plotly_chart(fig_vendas, use_container_width=True)
+
+        with st.container(border=True):
+            st.subheader("⚠️ Lista de Reposição (Materiais Críticos)")
+            if alertas_mat.empty:
+                st.success("Estoque saudável! Nenhum insumo em nível crítico no momento.")
+            else:
+                for _, r in alertas_mat.iterrows():
                     st.markdown(f"""
-                        <div class='botanic-card' style='padding:14px;'>
-                            <span class='badge-verde'>{ev['dt'].strftime('%d/%m/%Y')} • {tag}</span>
-                            <h4 style='margin:8px 0 4px 0; font-family:Plus Jakarta Sans, sans-serif;'>{ev['nome_evento']}</h4>
-                            <small style='color:#666;'>📍 {ev['local_evento'] or 'Local a definir'}</small>
+                        <div style='padding:10px 14px; border-bottom:1px solid #EFECE4; display:flex; justify-content:space-between; align-items:center;'>
+                            <div>
+                                <strong style='color:#1F241B;'>{r['nome']}</strong>
+                                <span class='badge-neutro' style='margin-left:8px;'>{r['categoria']}</span>
+                            </div>
+                            <span class='badge-alerta'>Saldo: {r['quantidade']:.0f}</span>
                         </div>
                     """, unsafe_allow_html=True)
+
+    with col_dir:
+        with st.container(border=True):
+            st.subheader("🗓️ Próximas Feiras & Eventos")
+            if df_all_eventos.empty:
+                st.info("Nenhum evento agendado.")
+            else:
+                df_all_eventos["dt"] = pd.to_datetime(df_all_eventos["data_evento"]).dt.date
+                fut = df_all_eventos[df_all_eventos["dt"] >= date.today()].head(4)
+                if fut.empty:
+                    st.info("Sem eventos futuros cadastrados.")
+                else:
+                    for _, ev in fut.iterrows():
+                        dias = (ev["dt"] - date.today()).days
+                        tag = "HOJE" if dias == 0 else f"Faltam {dias} dias"
+                        st.markdown(f"""
+                            <div style='background:#F8F6F1; border:1px solid #E5E0D5; border-radius:12px; padding:14px; margin-bottom:10px;'>
+                                <span class='badge-verde'>{ev['dt'].strftime('%d/%m/%Y')} • {tag}</span>
+                                <div style='font-weight:700; font-size:15px; margin-top:8px; color:#1F241B;'>{ev['nome_evento']}</div>
+                                <div style='font-size:13px; color:#686D61; margin-top:2px;'>📍 {ev['local_evento'] or 'Local a definir'}</div>
+                            </div>
+                        """, unsafe_allow_html=True)
+
+        if not df_all_vendas.empty:
+            with st.container(border=True):
+                st.subheader("💳 Mix de Pagamentos")
+                df_pg = df_all_vendas.groupby("forma_pagamento", as_index=False)["valor_total"].sum()
+                fig_pie = px.pie(
+                    df_pg,
+                    names="forma_pagamento",
+                    values="valor_total",
+                    hole=0.55,
+                    color_discrete_sequence=["#4E5B40", "#7D8F69", "#B85D43", "#C7B299", "#37412C"]
+                )
+                fig_pie.update_layout(
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    height=240,
+                    margin=dict(l=0, r=0, t=10, b=10),
+                    legend=dict(orientation="h", yanchor="bottom", y=-0.2)
+                )
+                st.plotly_chart(fig_pie, use_container_width=True)
 
 # ==============================================================================
 # PÁGINA 1: CATÁLOGO & PRODUTOS PRONTOS
@@ -408,8 +586,9 @@ if menu == "🏠 Visão Geral":
 elif menu == "🌿 Catálogo & Produtos Prontos":
     st.markdown("""
         <div class="hero-banner">
-            <h1>🌿 Catálogo & Produtos Prontos</h1>
-            <p>Vitrine exclusiva das suas criações finalizadas e disponíveis para pronta entrega.</p>
+            <span class="eyebrow">VITRINE & PRONTA ENTREGA</span>
+            <h1>Catálogo & Produtos Prontos</h1>
+            <p>Gerencie suas peças finalizadas, fotos de apresentação e disponibilidade imediata para clientes e feiras.</p>
         </div>
     """, unsafe_allow_html=True)
 
@@ -423,10 +602,11 @@ elif menu == "🌿 Catálogo & Produtos Prontos":
     capital_estoque = (df_est["Qtd"] * df_est["Custo"]).sum() if not df_est.empty else 0.0
     estoque_baixo = len(df_est[df_est["Qtd"] <= 2]) if not df_est.empty else 0
 
-    k1.metric("Modelos no Catálogo", f"{total_itens}")
-    k2.metric("Valor de Custo em Estoque", f"R$ {capital_estoque:,.2f}")
-    k3.metric("Reposição Necessária (≤ 2)", f"{estoque_baixo} modelos")
+    k1.markdown(render_kpi("Modelos no Catálogo", f"{total_itens}", "Criações cadastradas", "🪴"), unsafe_allow_html=True)
+    k2.markdown(render_kpi("Custo em Estoque", f"R$ {capital_estoque:,.2f}", "Capital investido em peças prontas", "🏷️"), unsafe_allow_html=True)
+    k3.markdown(render_kpi("Reposição Necessária", f"{estoque_baixo} modelos", "Produtos com saldo ≤ 2 un", "🔔", alerta=estoque_baixo > 0), unsafe_allow_html=True)
 
+    st.write("")
     st.write("")
 
     with st.expander("➕ Cadastrar Novo Produto Pronto no Catálogo", expanded=False):
@@ -460,11 +640,11 @@ elif menu == "🌿 Catálogo & Produtos Prontos":
     else:
         f_col1, f_col2 = st.columns([2, 1])
         busca_prod = f_col1.text_input("🔍 Buscar produto pelo nome:", placeholder="Ex: Kokedama, Jiboia, Terrário...")
-        modo_visao = f_col2.radio("Visualização:", ["🖼️ Vitrine Visual", "📋 Tabela"], horizontal=True)
+        modo_visao = f_col2.radio("Modo de exibição:", ["🖼️ Vitrine Boutique", "📋 Planilha"], horizontal=True)
 
         df_filtrado = df_est[df_est["Item"].str.contains(busca_prod, case=False, na=False)] if busca_prod else df_est
 
-        if modo_visao == "🖼️ Vitrine Visual":
+        if modo_visao == "🖼️ Vitrine Boutique":
             cols = st.columns(3)
             for idx, (_, row) in enumerate(df_filtrado.iterrows()):
                 with cols[idx % 3]:
@@ -474,18 +654,21 @@ elif menu == "🌿 Catálogo & Produtos Prontos":
                             st.image(src_img, use_container_width=True)
                         else:
                             st.markdown(
-                                "<div style='height:190px; background:#EFECE4; border-radius:10px; display:flex; align-items:center; justify-content:center; color:#8A857C; font-size:13px;'>📷 Sem foto cadastrada</div>",
+                                "<div style='height:200px; background:#F1EDE4; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#8A857C; font-size:13px;'>📷<span style='margin-top:6px;'>Sem foto cadastrada</span></div>",
                                 unsafe_allow_html=True
                             )
-                        st.markdown(f"<h3 style='margin-bottom:6px;'>{row['Item']}</h3>", unsafe_allow_html=True)
+                        st.markdown(f"<h3 style='margin:10px 0 6px 0; font-size:1.45rem;'>{row['Item']}</h3>", unsafe_allow_html=True)
                         if row["Qtd"] == 0:
                             badge = "<span class='badge-alerta'>Esgotado (0 un)</span>"
                         elif row["Qtd"] <= 2:
-                            badge = f"<span class='badge-alerta'>Últimas unidades: {row['Qtd']:.0f}</span>"
+                            badge = f"<span class='badge-alerta'>Últimas peças: {row['Qtd']:.0f} un</span>"
                         else:
                             badge = f"<span class='badge-verde'>Disponível: {row['Qtd']:.0f} un</span>"
                         st.markdown(badge, unsafe_allow_html=True)
-                        st.markdown(f"<p style='margin-top:8px; color:#555;'>Custo de produção: <strong>R$ {row['Custo']:,.2f}</strong></p>", unsafe_allow_html=True)
+                        st.markdown(
+                            f"<div style='margin-top:12px; padding-top:10px; border-top:1px solid #EFECE4; display:flex; justify-content:space-between; font-size:13px; color:#686D61;'><span>Custo Unitário</span><strong style='color:#1F241B; font-size:14px;'>R$ {row['Custo']:,.2f}</strong></div>",
+                            unsafe_allow_html=True
+                        )
         else:
             df_tab = df_filtrado.copy()
             df_tab["Total (R$)"] = df_tab["Qtd"] * df_tab["Custo"]
@@ -531,8 +714,9 @@ elif menu == "🌿 Catálogo & Produtos Prontos":
 elif menu == "🧱 Materiais & Componentes":
     st.markdown("""
         <div class="hero-banner">
-            <h1>🧱 Materiais & Componentes</h1>
-            <p>Controle técnico de vasos, mudas, substratos, musgos, pedras e embalagens.</p>
+            <span class="eyebrow">ALMOXARIFADO & INSUMOS</span>
+            <h1>Materiais & Componentes</h1>
+            <p>Controle técnico de vasos, mudas, substratos, musgos, pedras e embalagens do ateliê.</p>
         </div>
     """, unsafe_allow_html=True)
 
@@ -546,10 +730,11 @@ elif menu == "🧱 Materiais & Componentes":
     capital_mat = (df_mat["Qtd"] * df_mat["Custo"]).sum() if not df_mat.empty else 0.0
     mat_baixo = len(df_mat[df_mat["Qtd"] <= 2]) if not df_mat.empty else 0
 
-    m1.metric("Componentes Cadastrados", f"{total_mat}")
-    m2.metric("Capital em Matéria-Prima", f"R$ {capital_mat:,.2f}")
-    m3.metric("Materiais Acabando (≤ 2)", f"{mat_baixo} itens")
+    m1.markdown(render_kpi("Componentes Ativos", f"{total_mat}", "Itens de matéria-prima", "🧱"), unsafe_allow_html=True)
+    m2.markdown(render_kpi("Capital em Materiais", f"R$ {capital_mat:,.2f}", "Valor total armazenado", "📦"), unsafe_allow_html=True)
+    m3.markdown(render_kpi("Materiais Acabando", f"{mat_baixo} itens", "Saldo igual ou menor a 2", "⚠️", alerta=mat_baixo > 0), unsafe_allow_html=True)
 
+    st.write("")
     st.write("")
 
     with st.expander("➕ Cadastrar Novo Material ou Componente", expanded=False):
@@ -640,8 +825,9 @@ elif menu == "🧱 Materiais & Componentes":
 elif menu == "🛠️ Engenharia de Produto":
     st.markdown("""
         <div class="hero-banner">
-            <h1>🛠️ Engenharia de Produto & Produção</h1>
-            <p>Monte a ficha técnica das peças, registre lotes produzidos com baixa automática de materiais e simule preços.</p>
+            <span class="eyebrow">FICHA TÉCNICA & PRECIFICAÇÃO</span>
+            <h1>Engenharia de Produto & Produção</h1>
+            <p>Monte a receita das peças, registre lotes produzidos com baixa automática de materiais e calcule sua margem real.</p>
         </div>
     """, unsafe_allow_html=True)
 
@@ -675,7 +861,7 @@ elif menu == "🛠️ Engenharia de Produto":
         prod_final = opcoes_finais[prod_escolhido_str]
         prod_final_id = int(prod_final["id"])
 
-        st.divider()
+        st.write("")
 
         df_ficha = ler_tabela(f"""
             SELECT 
@@ -799,11 +985,7 @@ elif menu == "🛠️ Engenharia de Produto":
                     st.success("Componente removido!")
                     st.rerun()
 
-            st.divider()
-
-            # ==================================================================
-            # NOVO BLOCO: REGISTRAR PRODUÇÃO COM BAIXA AUTOMÁTICA DE MATERIAIS
-            # ==================================================================
+            st.write("")
             st.subheader("🔨 Registrar Produção (Baixa Automática de Materiais)")
             with st.container(border=True):
                 p_col1, p_col2 = st.columns([1, 2])
@@ -859,44 +1041,44 @@ elif menu == "🛠️ Engenharia de Produto":
                         st.success(f"Produção registrada! +{qtd_produzir} un de '{prod_final['nome']}' adicionadas ao Catálogo e materiais descontados!")
                         st.rerun()
 
-            st.divider()
-
+            st.write("")
             st.subheader("💲 Simulador de Preço & Margem")
-            sim1, sim2, sim3 = st.columns(3)
-            custo_mao_obra = sim1.number_input("Mão de Obra / Montagem (R$):", min_value=0.0, value=15.0, step=2.5, format="%.2f")
-            custo_total_producao = custo_materiais + custo_mao_obra
+            with st.container(border=True):
+                sim1, sim2, sim3 = st.columns(3)
+                custo_mao_obra = sim1.number_input("Mão de Obra / Montagem (R$):", min_value=0.0, value=15.0, step=2.5, format="%.2f")
+                custo_total_producao = custo_materiais + custo_mao_obra
 
-            preco_sugerido = sim2.number_input(
-                "Preço de Venda ao Cliente (R$):",
-                min_value=0.0,
-                value=float(round(custo_total_producao * 2.0, 2)) if custo_total_producao > 0 else 50.0,
-                step=5.0,
-                format="%.2f"
-            )
-            taxa_cartao_pct = sim3.number_input("Taxa Maquininha / Plataforma (%):", min_value=0.0, max_value=50.0, value=4.0, step=0.5, format="%.1f")
-
-            valor_taxa = preco_sugerido * (taxa_cartao_pct / 100)
-            lucro_liquido = preco_sugerido - custo_total_producao - valor_taxa
-            margem_pct = ((lucro_liquido / preco_sugerido) * 100) if preco_sugerido > 0 else 0.0
-
-            st.write("")
-            col_p1, col_p2, col_p3, col_p4 = st.columns(4)
-            col_p1.metric("Custo Materiais", f"R$ {custo_materiais:,.2f}")
-            col_p2.metric("Custo Total (+ Mão de Obra)", f"R$ {custo_total_producao:,.2f}")
-            col_p3.metric("Lucro Líquido Real", f"R$ {lucro_liquido:,.2f}")
-            col_p4.metric("Margem Líquida", f"{margem_pct:.1f}%")
-
-            st.write("")
-            if st.button("💾 Salvar Custo de Produção deste Produto no Catálogo"):
-                cursor = conn.cursor()
-                cursor.execute(
-                    f"UPDATE insumos SET custo_unitario = {PH} WHERE id = {PH}",
-                    (float(custo_total_producao), prod_final_id)
+                preco_sugerido = sim2.number_input(
+                    "Preço de Venda ao Cliente (R$):",
+                    min_value=0.0,
+                    value=float(round(custo_total_producao * 2.0, 2)) if custo_total_producao > 0 else 50.0,
+                    step=5.0,
+                    format="%.2f"
                 )
-                conn.commit()
-                cursor.close()
-                st.success(f"Custo unitário de '{prod_final['nome']}' atualizado para R$ {custo_total_producao:,.2f} no Catálogo!")
-                st.rerun()
+                taxa_cartao_pct = sim3.number_input("Taxa Maquininha / Plataforma (%):", min_value=0.0, max_value=50.0, value=4.0, step=0.5, format="%.1f")
+
+                valor_taxa = preco_sugerido * (taxa_cartao_pct / 100)
+                lucro_liquido = preco_sugerido - custo_total_producao - valor_taxa
+                margem_pct = ((lucro_liquido / preco_sugerido) * 100) if preco_sugerido > 0 else 0.0
+
+                st.write("")
+                col_p1, col_p2, col_p3, col_p4 = st.columns(4)
+                col_p1.markdown(render_kpi("Custo Materiais", f"R$ {custo_materiais:,.2f}", "Insumos da receita", "🧱"), unsafe_allow_html=True)
+                col_p2.markdown(render_kpi("Custo Total", f"R$ {custo_total_producao:,.2f}", "Materiais + Mão de obra", "🛠️"), unsafe_allow_html=True)
+                col_p3.markdown(render_kpi("Lucro Líquido", f"R$ {lucro_liquido:,.2f}", f"Descontando taxa de R$ {valor_taxa:,.2f}", "💵", alerta=lucro_liquido <= 0), unsafe_allow_html=True)
+                col_p4.markdown(render_kpi("Margem Líquida", f"{margem_pct:.1f}%", "Rentabilidade real", "📈", alerta=margem_pct < 25), unsafe_allow_html=True)
+
+                st.write("")
+                if st.button("💾 Salvar Custo de Produção deste Produto no Catálogo"):
+                    cursor = conn.cursor()
+                    cursor.execute(
+                        f"UPDATE insumos SET custo_unitario = {PH} WHERE id = {PH}",
+                        (float(custo_total_producao), prod_final_id)
+                    )
+                    conn.commit()
+                    cursor.close()
+                    st.success(f"Custo unitário de '{prod_final['nome']}' atualizado para R$ {custo_total_producao:,.2f} no Catálogo!")
+                    st.rerun()
 
 # ==============================================================================
 # PÁGINA 4: MINHAS FINANÇAS
@@ -904,8 +1086,9 @@ elif menu == "🛠️ Engenharia de Produto":
 elif menu == "💰 Minhas Finanças":
     st.markdown("""
         <div class="hero-banner">
-            <h1>💰 Minhas Finanças & Vendas</h1>
-            <p>Registre vendas com baixa automática no estoque e acompanhe o faturamento mensal.</p>
+            <span class="eyebrow">FLUXO DE CAIXA & RECEITAS</span>
+            <h1>Minhas Finanças & Vendas</h1>
+            <p>Registre vendas com baixa automática no catálogo e acompanhe indicadores de desempenho mensal.</p>
         </div>
     """, unsafe_allow_html=True)
 
@@ -916,250 +1099,4 @@ elif menu == "💰 Minhas Finanças":
         with st.form("form_venda", clear_on_submit=True):
             v1, v2 = st.columns([2, 1])
             item_escolhido = v1.selectbox("Produto Vendido (baixa automática no estoque):", lista_produtos)
-            produto_manual = v2.text_input("Nome do produto (se 'Outro item'):")
-
-            v3, v4, v5, v6 = st.columns(4)
-            v_data = v3.date_input("Data", value=date.today(), format="DD/MM/YYYY")
-            v_qtd = v4.number_input("Quantidade", min_value=1.0, step=1.0, value=1.0)
-            v_valor = v5.number_input("Valor Total (R$)", min_value=0.0, step=5.0, format="%.2f")
-            v_pagto = v6.selectbox("Pagamento", ["Pix", "Cartão de Crédito", "Cartão de Débito", "Dinheiro", "Link"])
-
-            if st.form_submit_button("Confirmar Venda"):
-                cursor = conn.cursor()
-                insumo_id_salvo = None
-                if item_escolhido == "Outro item (digitar manualmente)":
-                    nome_final = produto_manual.strip()
-                    if not nome_final:
-                        st.error("Informe o nome do produto.")
-                        st.stop()
-                else:
-                    insumo_id_salvo = int(item_escolhido.split(" - ")[0])
-                    nome_final = item_escolhido.split(" - ")[1].split(" (Disp:")[0]
-                    cursor.execute(f"UPDATE insumos SET quantidade = GREATEST(0, quantidade - {PH}) WHERE id = {PH}" if DB_TIPO == "postgres" else f"UPDATE insumos SET quantidade = MAX(0, quantidade - {PH}) WHERE id = {PH}", (float(v_qtd), insumo_id_salvo))
-
-                cursor.execute(
-                    f"INSERT INTO vendas (data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id) VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
-                    (v_data.strftime("%Y-%m-%d"), nome_final, float(v_qtd), float(v_valor), v_pagto, insumo_id_salvo)
-                )
-                conn.commit()
-                cursor.close()
-                st.success(f"Venda de '{nome_final}' registrada!")
-                st.rerun()
-
-    df_vendas = ler_tabela("SELECT id, data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id FROM vendas ORDER BY id DESC", conn)
-
-    if df_vendas.empty:
-        st.info("Nenhuma venda registrada ainda.")
-    else:
-        df_vendas["Mes_Ano"] = pd.to_datetime(df_vendas["data_venda"]).dt.strftime("%m/%Y")
-        meses = sorted(df_vendas["Mes_Ano"].unique(), reverse=True)
-        mes_sel = st.selectbox("Filtrar por Mês/Ano:", meses)
-        df_mes = df_vendas[df_vendas["Mes_Ano"] == mes_sel].copy()
-
-        m1, m2, m3 = st.columns(3)
-        m1.metric(f"Faturamento ({mes_sel})", f"R$ {df_mes['valor_total'].sum():,.2f}")
-        m2.metric("Ticket Médio", f"R$ {df_mes['valor_total'].mean():,.2f}")
-        m3.metric("Peças Vendidas", f"{df_mes['quantidade'].sum():.0f}")
-
-        st.write("")
-        g1, g2 = st.columns([2, 1])
-        with g1:
-            st.subheader("📈 Vendas por Dia no Mês")
-            vendas_dia = df_mes.groupby("data_venda")["valor_total"].sum()
-            st.bar_chart(vendas_dia, color="#556147")
-
-        with g2:
-            st.subheader("💳 Por Forma de Pagamento")
-            pagto_grp = df_mes.groupby("forma_pagamento")["valor_total"].sum().reset_index()
-            st.dataframe(pagto_grp, use_container_width=True, hide_index=True, column_config={"valor_total": st.column_config.NumberColumn("Total", format="R$ %.2f")})
-
-        st.subheader("Histórico Detalhado do Mês")
-        df_mes["Data"] = pd.to_datetime(df_mes["data_venda"]).dt.strftime("%d/%m/%Y")
-        st.dataframe(
-            df_mes[["id", "Data", "produto", "quantidade", "valor_total", "forma_pagamento"]].rename(
-                columns={"id": "ID", "produto": "Produto", "quantidade": "Qtd", "valor_total": "Valor (R$)", "forma_pagamento": "Pagamento"}
-            ),
-            use_container_width=True,
-            hide_index=True,
-            column_config={"Valor (R$)": st.column_config.NumberColumn(format="R$ %.2f")}
-        )
-
-        st.write("")
-        with st.expander("✏️ Corrigir ou Cancelar uma Venda Lançada"):
-            opcoes_vendas = {
-                f"ID #{r['id']} | {pd.to_datetime(r['data_venda']).strftime('%d/%m/%Y')} — {r['produto']} ({r['quantidade']:.0f} un) — R$ {r['valor_total']:,.2f}": r
-                for _, r in df_mes.iterrows()
-            }
-            venda_escolhida_str = st.selectbox("Selecione a venda:", list(opcoes_vendas.keys()))
-            v_sel = opcoes_vendas[venda_escolhida_str]
-
-            col_edit, col_cancel = st.columns([2, 1])
-
-            with col_edit:
-                st.markdown("**Corrigir Dados da Venda**")
-                with st.form("form_editar_venda"):
-                    e_prod = st.text_input("Nome do Produto:", value=v_sel["produto"])
-                    ec1, ec2, ec3 = st.columns(3)
-                    e_data = ec1.date_input("Data:", value=pd.to_datetime(v_sel["data_venda"]).date(), format="DD/MM/YYYY")
-                    e_qtd = ec2.number_input("Quantidade:", min_value=1.0, step=1.0, value=float(v_sel["quantidade"]))
-                    e_val = ec3.number_input("Valor Total (R$):", min_value=0.0, step=5.0, value=float(v_sel["valor_total"]), format="%.2f")
-
-                    formas_pagto = ["Pix", "Cartão de Crédito", "Cartão de Débito", "Dinheiro", "Link"]
-                    idx_pag = formas_pagto.index(v_sel["forma_pagamento"]) if v_sel["forma_pagamento"] in formas_pagto else 0
-                    e_pag = st.selectbox("Forma de Pagamento:", formas_pagto, index=idx_pag)
-
-                    if st.form_submit_button("💾 Salvar Correção"):
-                        cursor = conn.cursor()
-                        if pd.notna(v_sel["insumo_id"]):
-                            diferenca_qtd = float(e_qtd) - float(v_sel["quantidade"])
-                            if diferenca_qtd != 0:
-                                func_min = "GREATEST" if DB_TIPO == "postgres" else "MAX"
-                                cursor.execute(
-                                    f"UPDATE insumos SET quantidade = {func_min}(0, quantidade - {PH}) WHERE id = {PH}",
-                                    (diferenca_qtd, int(v_sel["insumo_id"]))
-                                )
-
-                        cursor.execute(f"""
-                            UPDATE vendas
-                            SET data_venda = {PH}, produto = {PH}, quantidade = {PH}, valor_total = {PH}, forma_pagamento = {PH}
-                            WHERE id = {PH}
-                        """, (e_data.strftime("%Y-%m-%d"), e_prod.strip(), float(e_qtd), float(e_val), e_pag, int(v_sel["id"])))
-                        conn.commit()
-                        cursor.close()
-                        st.success("Venda corrigida com sucesso!")
-                        st.rerun()
-
-            with col_cancel:
-                st.markdown("**Cancelar Venda (Estorno)**")
-                st.warning("Ao cancelar, o registro é apagado e a quantidade volta ao estoque.")
-                if st.button("🗑️ Cancelar esta Venda", key="btn_cancelar_venda"):
-                    cursor = conn.cursor()
-                    if pd.notna(v_sel["insumo_id"]):
-                        cursor.execute(
-                            f"UPDATE insumos SET quantidade = quantidade + {PH} WHERE id = {PH}",
-                            (float(v_sel["quantidade"]), int(v_sel["insumo_id"]))
-                        )
-                    cursor.execute(f"DELETE FROM vendas WHERE id = {PH}", (int(v_sel["id"]),))
-                    conn.commit()
-                    cursor.close()
-                    st.success("Venda cancelada e estoque estornado!")
-                    st.rerun()
-
-# ==============================================================================
-# PÁGINA 5: MEUS EVENTOS
-# ==============================================================================
-elif menu == "📅 Meus Eventos":
-    st.markdown("""
-        <div class="hero-banner">
-            <h1>📅 Calendário de Eventos & Feiras</h1>
-            <p>Organize exposições, feiras criativas e encomendas com data marcada.</p>
-        </div>
-    """, unsafe_allow_html=True)
-
-    with st.expander("➕ Agendar Nova Data", expanded=True):
-        with st.form("form_evento", clear_on_submit=True):
-            e1, e2, e3 = st.columns([2, 1, 2])
-            ev_nome = e1.text_input("Nome do Evento / Feira")
-            ev_data = e2.date_input("Data", value=date.today(), format="DD/MM/YYYY")
-            ev_local = e3.text_input("Local / Endereço")
-            ev_obs = st.text_input("Observações (horário, taxa, itens para levar)")
-
-            if st.form_submit_button("Salvar no Calendário"):
-                if ev_nome.strip() == "":
-                    st.error("Digite o nome do evento.")
-                else:
-                    cursor = conn.cursor()
-                    cursor.execute(
-                        f"INSERT INTO eventos (nome_evento, data_evento, local_evento, observacoes) VALUES ({PH}, {PH}, {PH}, {PH})",
-                        (ev_nome.strip(), ev_data.strftime("%Y-%m-%d"), ev_local.strip(), ev_obs.strip())
-                    )
-                    conn.commit()
-                    cursor.close()
-                    st.success("Evento agendado!")
-                    st.rerun()
-
-    df_ev = ler_tabela("SELECT id, nome_evento, data_evento, local_evento, observacoes FROM eventos ORDER BY data_evento ASC", conn)
-
-    if df_ev.empty:
-        st.info("Nenhum evento marcado ainda.")
-    else:
-        df_ev["Data_dt"] = pd.to_datetime(df_ev["data_evento"]).dt.date
-        hoje = date.today()
-        proximos = df_ev[df_ev["Data_dt"] >= hoje]
-
-        st.subheader("🗓️ Próximos Compromissos")
-        if proximos.empty:
-            st.info("Nenhum evento futuro cadastrado.")
-        else:
-            for _, row in proximos.iterrows():
-                dias = (row["Data_dt"] - hoje).days
-                badge_txt = "É HOJE!" if dias == 0 else ("Falta 1 dia" if dias == 1 else f"Faltam {dias} dias")
-                obs_html = f"<br><small style='color:#666;'>📝 {row['observacoes']}</small>" if row["observacoes"] else ""
-                st.markdown(f"""
-                    <div class='botanic-card'>
-                        <span class='badge-verde'>{row['Data_dt'].strftime('%d/%m/%Y')} • {badge_txt}</span>
-                        <h3 style='margin: 8px 0 4px 0;'>{row['nome_evento']}</h3>
-                        <p style='margin: 0; color: #4A4E47;'>📍 {row['local_evento'] or 'Local a definir'}</p>
-                        {obs_html}
-                    </div>
-                """, unsafe_allow_html=True)
-
-# ==============================================================================
-# PÁGINA 6: MEUS FORNECEDORES
-# ==============================================================================
-elif menu == "🤝 Meus Fornecedores":
-    st.markdown("""
-        <div class="hero-banner">
-            <h1>🤝 Meus Fornecedores</h1>
-            <p>Contatos diretos de viveiros, ceramistas, substratos e embalagens.</p>
-        </div>
-    """, unsafe_allow_html=True)
-
-    with st.form("form_fornecedor", clear_on_submit=True):
-        c1, c2, c3 = st.columns(3)
-        f_nome = c1.text_input("Nome do Fornecedor")
-        f_telefone = c2.text_input("WhatsApp / Telefone (com DDD)")
-        f_produto = c3.text_input("Tipo de Produto")
-
-        if st.form_submit_button("Salvar Fornecedor"):
-            if f_nome.strip() == "":
-                st.error("Informe o nome do fornecedor.")
-            else:
-                cursor = conn.cursor()
-                cursor.execute(
-                    f"INSERT INTO fornecedores (nome, telefone, tipo_produto) VALUES ({PH}, {PH}, {PH})",
-                    (f_nome.strip(), f_telefone.strip(), f_produto.strip())
-                )
-                conn.commit()
-                cursor.close()
-                st.success("Fornecedor cadastrado!")
-                st.rerun()
-
-    df_forn = ler_tabela("SELECT id, nome, telefone, tipo_produto FROM fornecedores ORDER BY nome", conn)
-
-    if df_forn.empty:
-        st.info("Nenhum fornecedor cadastrado ainda.")
-    else:
-        cols_f = st.columns(3)
-        for idx, row in df_forn.iterrows():
-            numeros_zap = re.sub(r"\D", "", row["telefone"])
-            link_zap = f"https://wa.me/55{numeros_zap}" if len(numeros_zap) >= 10 else ""
-            botao_zap = f"<a href='{link_zap}' target='_blank' style='display:inline-block; margin-top:12px; background:#556147; color:white; padding:7px 14px; border-radius:8px; text-decoration:none; font-size:13px; font-weight:600;'>💬 Chamar no WhatsApp</a>" if link_zap else ""
-
-            with cols_f[idx % 3]:
-                st.markdown(f"""
-                    <div class='botanic-card'>
-                        <span class='badge-verde'>{row['tipo_produto'] or 'Geral'}</span>
-                        <h3 style='margin: 10px 0 4px 0;'>{row['nome']}</h3>
-                        <p style='margin: 0; color: #4A4E47;'>📞 {row['telefone'] or 'Sem telefone'}</p>
-                        {botao_zap}
-                    </div>
-                """, unsafe_allow_html=True)
-
-# ==============================================================================
-# PÁGINA 7: GERENCIAMENTO DE USUÁRIOS (APENAS LOGADO)
-# ==============================================================================
-elif menu == "🔐 Usuários":
-    renderizar_gerenciamento_usuarios()
-
-conn.close()
+            produto_manual =
