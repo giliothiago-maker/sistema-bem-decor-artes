@@ -676,13 +676,20 @@ elif menu == "🌿 Catálogo":
                     with st.container(border=True):
                         src_img = obter_src_imagem(row["Foto"])
                         if src_img:
-                            st.image(src_img, use_container_width=True)
-                        else:
                             st.markdown(
-                                "<div style='height:200px; background:#F1EDE4; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#8A857C; font-size:13px;'>📷<span style='margin-top:6px;'>Sem foto cadastrada</span></div>",
+                                f"""
+                                <div style="display:flex; justify-content:center; align-items:center; background:#F8F6F1; border-radius:12px; padding:10px;">
+                                    <img src="{src_img}" style="width:50%; height:130px; object-fit:cover; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.08);" />
+                                </div>
+                                """,
                                 unsafe_allow_html=True
                             )
-                        st.markdown(f"<h3 style='margin:10px 0 6px 0; font-size:1.45rem;'>{row['Item']}</h3>", unsafe_allow_html=True)
+                        else:
+                            st.markdown(
+                                "<div style='height:150px; background:#F1EDE4; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#8A857C; font-size:12px;'>📷<span style='margin-top:4px;'>Sem foto cadastrada</span></div>",
+                                unsafe_allow_html=True
+                            )
+                        st.markdown(f"<h3 style='margin:10px 0 6px 0; font-size:1.35rem;'>{row['Item']}</h3>", unsafe_allow_html=True)
                         if row["Qtd"] == 0:
                             badge = "<span class='badge-alerta'>Esgotado (0 un)</span>"
                         elif row["Qtd"] <= 2:
