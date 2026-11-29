@@ -19,7 +19,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-from auth import verificar_login
+from auth import verificar_login, encerrar_sessao
 if not verificar_login():
     st.stop()
 
@@ -317,8 +317,7 @@ with st.sidebar:
 
     st.caption(f"👤 Conectado como **{st.session_state.usuario_nome}**")
     if st.button("🚪 Sair do Sistema", use_container_width=True):
-        st.session_state.logado = False
-        st.session_state.usuario_nome = ""
+        encerrar_sessao()
         st.rerun()
 
 # ==============================================================================
