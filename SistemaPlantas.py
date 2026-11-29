@@ -1099,4 +1099,283 @@ elif menu == "💰 Minhas Finanças":
         with st.form("form_venda", clear_on_submit=True):
             v1, v2 = st.columns([2, 1])
             item_escolhido = v1.selectbox("Produto Vendido (baixa automática no estoque):", lista_produtos)
-            produto_manual =
+            produto_manual = v2.text_input("Nome do produto (se 'Outro item'):")
+
+            v3, v4, v5, v6 = st.columns(4)
+            v_data = v3.date_input("Data", value=date.today(), format="DD/MM/YYYY")
+            v_qtd = v4.number_input("Quantidade", min_value=1.0, step=1.0, value=1.0)
+            v_valor = v5.number_input("Valor Total (R$)", min_value=0.0, step=5.0, format="%.2f")
+            v_pagto = v6.selectbox("Pagamento", ["Pix", "Cartão de Crédito", "Cartão de Débito", "Dinheiro", "Link"])
+
+            if st.form_submit_button("Confirmar Venda"):
+                cursor = conn.cursor()
+                insumo_id_salvo = None
+                if item_escolhido == "Outro item (digitar manualmente)":
+                    nome_final = produto_manual.strip()
+                    if not nome_final:
+                        st.error("Informe o nome do produto.")
+                        st.stop()
+                else:
+                    insumo_id_salvo = int(item_escolhido.split(" - ")[0])
+                    nome_final = item_escolhido.split(" - ")[1].split(" (Disp:")[0]
+                    cursor.execute(f"UPDATE insumos SET quantidade = GREATEST(0, quantidade - {PH}) WHERE id = {PH}" if DB_TIPO == "postgres" else f"UPDATE insumos SET quantidade = MAX(0, quantidade - {PH}) WHERE id = {PH}", (float(v_qtd), insumo_id_salvo))
+
+                cursor.execute(
+                    f"INSERT INTO vendas (data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id) VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})",
+                    (v_data.strftime("%Y-%m-%d"), nome_final, float(v_qtd), float(v_valor), v_pagto, insumo_id_salvo)
+                )
+                conn.commit()
+                cursor.close()
+                st.success(f"Venda de '{nome_final}' registrada!")
+                st.rerun()
+
+    df_vendas = ler_tabela("SELECT id, data_venda, produto, quantidade, valor_total, forma_pagamento, insumo_id FROM vendas ORDER BY id DESC", conn)
+
+    if df_vendas.empty:
+        st.info("Nenhuma venda registrada ainda.")
+    else:
+        df_vendas["Mes_Ano"] = pd.to_datetime(df_vendas["data_venda"]).dt.strftime("%m/%Y")
+        meses = sorted(df_vendas["Mes_Ano"].unique(), reverse=True)
+        mes_sel = st.selectbox("Filtrar por Mês/Ano:", meses)
+        df_mes = df_vendas[df_vendas["Mes_Ano"] == mes_sel].copy()
+
+        m1, m2, m3 = st.columns(3)
+        m1.markdown(render_kpi(f"Faturamento ({mes_sel})", f"R$ {df_mes['valor_total'].sum():,.2f}", "Total vendido no período", "💰"), unsafe_allow_html=True)
+        m2.markdown(render_kpi("Ticket Médio", f"R$ {df_mes['valor_total'].mean():,.2f}", "Valor médio por venda", "🧾"), unsafe_allow_html=True)
+        m3.markdown(render_kpi("Peças Vendidas", f"{df_mes['quantidade'].sum():.0f} un", "Volume total de saída", "📦"), unsafe_allow_html=True)
+
+        st.write("")
+        st.write("")
+        g1, g2 = st.columns([2, 1])
+        with g1:
+            with st.container(border=True):
+                st.subheader("📈 Vendas por Dia no Mês")
+                vendas_dia = df_mes.groupby("data_venda", as_index=False)["valor_total"].sum()
+                vendas_dia["Dia"] = pd.to_datetime(vendas_dia["data_venda"]).dt.strftime("%d/%m")
+                fig_mes = px.bar(vendas_dia, x="Dia", y="valor_total", text_auto=".2s", color_discrete_sequence=["#4E5B40"])
+                fig_mes.update_traces(marker_cornerradius=8)
+                fig_mes.update_layout(
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    plot_bgcolor="rgba(0,0,0,0)",
+                    xaxis_title="",
+                    yaxis_title="Valor (R$)",
+                    height=280,
+                    margin=dict(l=10, r=10, t=10, b=10),
+                    yaxis=dict(gridcolor="#EFECE4")
+                )
+                st.plotly_chart(fig_mes, use_container_width=True)
+
+        with g2:
+            with st.container(border=True):
+                st.subheader("💳 Por Pagamento")
+                pagto_grp = df_mes.groupby("forma_pagamento", as_index=False)["valor_total"].sum()
+                fig_pg_mes = px.pie(
+                    pagto_grp,
+                    names="forma_pagamento",
+                    values="valor_total",
+                    hole=0.5,
+                    color_discrete_sequence=["#4E5B40", "#7D8F69", "#B85D43", "#C7B299", "#37412C"]
+                )
+                fig_pg_mes.update_layout(
+                    paper_bgcolor="rgba(0,0,0,0)",
+                    height=280,
+                    margin=dict(l=0, r=0, t=10, b=10),
+                    legend=dict(orientation="h", yanchor="bottom", y=-0.2)
+                )
+                st.plotly_chart(fig_pg_mes, use_container_width=True)
+
+        st.subheader("Histórico Detalhado do Mês")
+        df_mes["Data"] = pd.to_datetime(df_mes["data_venda"]).dt.strftime("%d/%m/%Y")
+        st.dataframe(
+            df_mes[["id", "Data", "produto", "quantidade", "valor_total", "forma_pagamento"]].rename(
+                columns={"id": "ID", "produto": "Produto", "quantidade": "Qtd", "valor_total": "Valor (R$)", "forma_pagamento": "Pagamento"}
+            ),
+            use_container_width=True,
+            hide_index=True,
+            column_config={"Valor (R$)": st.column_config.NumberColumn(format="R$ %.2f")}
+        )
+
+        st.write("")
+        with st.expander("✏️ Corrigir ou Cancelar uma Venda Lançada"):
+            opcoes_vendas = {
+                f"ID #{r['id']} | {pd.to_datetime(r['data_venda']).strftime('%d/%m/%Y')} — {r['produto']} ({r['quantidade']:.0f} un) — R$ {r['valor_total']:,.2f}": r
+                for _, r in df_mes.iterrows()
+            }
+            venda_escolhida_str = st.selectbox("Selecione a venda:", list(opcoes_vendas.keys()))
+            v_sel = opcoes_vendas[venda_escolhida_str]
+
+            col_edit, col_cancel = st.columns([2, 1])
+
+            with col_edit:
+                st.markdown("**Corrigir Dados da Venda**")
+                with st.form("form_editar_venda"):
+                    e_prod = st.text_input("Nome do Produto:", value=v_sel["produto"])
+                    ec1, ec2, ec3 = st.columns(3)
+                    e_data = ec1.date_input("Data:", value=pd.to_datetime(v_sel["data_venda"]).date(), format="DD/MM/YYYY")
+                    e_qtd = ec2.number_input("Quantidade:", min_value=1.0, step=1.0, value=float(v_sel["quantidade"]))
+                    e_val = ec3.number_input("Valor Total (R$):", min_value=0.0, step=5.0, value=float(v_sel["valor_total"]), format="%.2f")
+
+                    formas_pagto = ["Pix", "Cartão de Crédito", "Cartão de Débito", "Dinheiro", "Link"]
+                    idx_pag = formas_pagto.index(v_sel["forma_pagamento"]) if v_sel["forma_pagamento"] in formas_pagto else 0
+                    e_pag = st.selectbox("Forma de Pagamento:", formas_pagto, index=idx_pag)
+
+                    if st.form_submit_button("💾 Salvar Correção"):
+                        cursor = conn.cursor()
+                        if pd.notna(v_sel["insumo_id"]):
+                            diferenca_qtd = float(e_qtd) - float(v_sel["quantidade"])
+                            if diferenca_qtd != 0:
+                                func_min = "GREATEST" if DB_TIPO == "postgres" else "MAX"
+                                cursor.execute(
+                                    f"UPDATE insumos SET quantidade = {func_min}(0, quantidade - {PH}) WHERE id = {PH}",
+                                    (diferenca_qtd, int(v_sel["insumo_id"]))
+                                )
+
+                        cursor.execute(f"""
+                            UPDATE vendas
+                            SET data_venda = {PH}, produto = {PH}, quantidade = {PH}, valor_total = {PH}, forma_pagamento = {PH}
+                            WHERE id = {PH}
+                        """, (e_data.strftime("%Y-%m-%d"), e_prod.strip(), float(e_qtd), float(e_val), e_pag, int(v_sel["id"])))
+                        conn.commit()
+                        cursor.close()
+                        st.success("Venda corrigida com sucesso!")
+                        st.rerun()
+
+            with col_cancel:
+                st.markdown("**Cancelar Venda (Estorno)**")
+                st.warning("Ao cancelar, o registro é apagado e a quantidade volta ao estoque.")
+                if st.button("🗑️ Cancelar esta Venda", key="btn_cancelar_venda"):
+                    cursor = conn.cursor()
+                    if pd.notna(v_sel["insumo_id"]):
+                        cursor.execute(
+                            f"UPDATE insumos SET quantidade = quantidade + {PH} WHERE id = {PH}",
+                            (float(v_sel["quantidade"]), int(v_sel["insumo_id"]))
+                        )
+                    cursor.execute(f"DELETE FROM vendas WHERE id = {PH}", (int(v_sel["id"]),))
+                    conn.commit()
+                    cursor.close()
+                    st.success("Venda cancelada e estoque estornado!")
+                    st.rerun()
+
+# ==============================================================================
+# PÁGINA 5: MEUS EVENTOS
+# ==============================================================================
+elif menu == "📅 Meus Eventos":
+    st.markdown("""
+        <div class="hero-banner">
+            <span class="eyebrow">AGENDA & EXPOSIÇÕES</span>
+            <h1>Calendário de Eventos & Feiras</h1>
+            <p>Organize exposições, feiras criativas e datas de entrega com contagem regressiva.</p>
+        </div>
+    """, unsafe_allow_html=True)
+
+    with st.expander("➕ Agendar Nova Data", expanded=True):
+        with st.form("form_evento", clear_on_submit=True):
+            e1, e2, e3 = st.columns([2, 1, 2])
+            ev_nome = e1.text_input("Nome do Evento / Feira")
+            ev_data = e2.date_input("Data", value=date.today(), format="DD/MM/YYYY")
+            ev_local = e3.text_input("Local / Endereço")
+            ev_obs = st.text_input("Observações (horário, taxa, itens para levar)")
+
+            if st.form_submit_button("Salvar no Calendário"):
+                if ev_nome.strip() == "":
+                    st.error("Digite o nome do evento.")
+                else:
+                    cursor = conn.cursor()
+                    cursor.execute(
+                        f"INSERT INTO eventos (nome_evento, data_evento, local_evento, observacoes) VALUES ({PH}, {PH}, {PH}, {PH})",
+                        (ev_nome.strip(), ev_data.strftime("%Y-%m-%d"), ev_local.strip(), ev_obs.strip())
+                    )
+                    conn.commit()
+                    cursor.close()
+                    st.success("Evento agendado!")
+                    st.rerun()
+
+    df_ev = ler_tabela("SELECT id, nome_evento, data_evento, local_evento, observacoes FROM eventos ORDER BY data_evento ASC", conn)
+
+    if df_ev.empty:
+        st.info("Nenhum evento marcado ainda.")
+    else:
+        df_ev["Data_dt"] = pd.to_datetime(df_ev["data_evento"]).dt.date
+        hoje = date.today()
+        proximos = df_ev[df_ev["Data_dt"] >= hoje]
+
+        st.subheader("🗓️ Próximos Compromissos")
+        if proximos.empty:
+            st.info("Nenhum evento futuro cadastrado.")
+        else:
+            cols_ev = st.columns(2)
+            for idx, (_, row) in enumerate(proximos.iterrows()):
+                dias = (row["Data_dt"] - hoje).days
+                badge_txt = "É HOJE!" if dias == 0 else ("Falta 1 dia" if dias == 1 else f"Faltam {dias} dias")
+                obs_html = f"<div style='margin-top:8px; font-size:13px; color:#686D61;'>📝 {row['observacoes']}</div>" if row["observacoes"] else ""
+                with cols_ev[idx % 2]:
+                    st.markdown(f"""
+                        <div class='botanic-card'>
+                            <span class='badge-verde'>{row['Data_dt'].strftime('%d/%m/%Y')} • {badge_txt}</span>
+                            <h3 style='margin: 10px 0 4px 0; font-size:1.5rem;'>{row['nome_evento']}</h3>
+                            <p style='margin: 0; color: #363B30; font-size:14px;'>📍 {row['local_evento'] or 'Local a definir'}</p>
+                            {obs_html}
+                        </div>
+                    """, unsafe_allow_html=True)
+
+# ==============================================================================
+# PÁGINA 6: MEUS FORNECEDORES
+# ==============================================================================
+elif menu == "🤝 Meus Fornecedores":
+    st.markdown("""
+        <div class="hero-banner">
+            <span class="eyebrow">PARCEIROS & COMPRAS</span>
+            <h1>Meus Fornecedores</h1>
+            <p>Contatos diretos de viveiros, ceramistas, substratos e embalagens com acesso rápido ao WhatsApp.</p>
+        </div>
+    """, unsafe_allow_html=True)
+
+    with st.expander("➕ Cadastrar Novo Fornecedor", expanded=False):
+        with st.form("form_fornecedor", clear_on_submit=True):
+            c1, c2, c3 = st.columns(3)
+            f_nome = c1.text_input("Nome do Fornecedor")
+            f_telefone = c2.text_input("WhatsApp / Telefone (com DDD)")
+            f_produto = c3.text_input("Tipo de Produto")
+
+            if st.form_submit_button("Salvar Fornecedor"):
+                if f_nome.strip() == "":
+                    st.error("Informe o nome do fornecedor.")
+                else:
+                    cursor = conn.cursor()
+                    cursor.execute(
+                        f"INSERT INTO fornecedores (nome, telefone, tipo_produto) VALUES ({PH}, {PH}, {PH})",
+                        (f_nome.strip(), f_telefone.strip(), f_produto.strip())
+                    )
+                    conn.commit()
+                    cursor.close()
+                    st.success("Fornecedor cadastrado!")
+                    st.rerun()
+
+    df_forn = ler_tabela("SELECT id, nome, telefone, tipo_produto FROM fornecedores ORDER BY nome", conn)
+
+    if df_forn.empty:
+        st.info("Nenhum fornecedor cadastrado ainda.")
+    else:
+        cols_f = st.columns(3)
+        for idx, row in df_forn.iterrows():
+            numeros_zap = re.sub(r"\D", "", row["telefone"])
+            link_zap = f"https://wa.me/55{numeros_zap}" if len(numeros_zap) >= 10 else ""
+            botao_zap = f"<a href='{link_zap}' target='_blank' style='display:inline-block; margin-top:14px; background:#4E5B40; color:white; padding:8px 16px; border-radius:10px; text-decoration:none; font-size:13px; font-weight:600; box-shadow: 0 3px 10px rgba(78,91,64,0.2);'>💬 Chamar no WhatsApp</a>" if link_zap else ""
+
+            with cols_f[idx % 3]:
+                st.markdown(f"""
+                    <div class='botanic-card'>
+                        <span class='badge-verde'>{row['tipo_produto'] or 'Geral'}</span>
+                        <h3 style='margin: 12px 0 4px 0; font-size:1.45rem;'>{row['nome']}</h3>
+                        <p style='margin: 0; color: #686D61; font-size:14px;'>📞 {row['telefone'] or 'Sem telefone'}</p>
+                        {botao_zap}
+                    </div>
+                """, unsafe_allow_html=True)
+
+# ==============================================================================
+# PÁGINA 7: GERENCIAMENTO DE USUÁRIOS (APENAS LOGADO)
+# ==============================================================================
+elif menu == "🔐 Usuários":
+    renderizar_gerenciamento_usuarios()
+
+conn.close()
