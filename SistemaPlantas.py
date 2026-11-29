@@ -19,7 +19,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-from auth import verificar_login, encerrar_sessao
+from auth import verificar_login, encerrar_sessao, renderizar_gerenciamento_usuarios
 if not verificar_login():
     st.stop()
 
