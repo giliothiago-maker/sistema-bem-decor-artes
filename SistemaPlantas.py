@@ -54,43 +54,42 @@ st.markdown("""
         background-color: var(--bg-primary);
     }
 
-    /* Ocultar marca d'água, barra lateral e botões técnicos padrão do Streamlit */
-    #MainMenu {visibility: hidden;}
-    footer {visibility: hidden;}
+    /* Ocultar marca d'água, barra lateral e cabeçalho técnico superior do Streamlit */
+    #MainMenu, footer, header[data-testid="stHeader"],
     [data-testid="stSidebar"], [data-testid="collapsedControl"] {
         display: none !important;
     }
-    header[data-testid="stHeader"] {
-        background: rgba(248, 246, 241, 0.85);
-        backdrop-filter: blur(8px);
-    }
+
     .block-container {
-        padding-top: 1.4rem !important;
+        padding-top: 1.5rem !important;
+        padding-bottom: 2rem !important;
         max-width: 1320px;
     }
 
-    /* Barra de Navegação Superior Horizontal */
+    /* Barra de Navegação Superior Horizontal em Linha Única */
     div[data-testid="stHorizontalBlock"] .stRadio > div {
         flex-direction: row !important;
         flex-wrap: wrap;
-        gap: 8px;
+        gap: 6px;
         background-color: #FFFFFF;
-        padding: 8px 12px;
-        border-radius: 16px;
+        padding: 8px 10px;
+        border-radius: 14px;
         border: 1px solid #E5E0D5;
         box-shadow: 0 4px 14px rgba(31, 36, 27, 0.04);
-        justify-content: center;
+        justify-content: space-between;
+        width: 100%;
     }
     div[data-testid="stHorizontalBlock"] .stRadio label {
         background-color: transparent;
-        padding: 8px 16px;
+        padding: 8px 13px;
         border-radius: 10px;
         border: none;
         font-weight: 600;
-        font-size: 0.88rem;
+        font-size: 0.85rem;
         color: #363B30;
         transition: all 0.2s ease;
         margin: 0 !important;
+        cursor: pointer;
     }
     div[data-testid="stHorizontalBlock"] .stRadio label:hover {
         background-color: #F1EDE4;
@@ -101,7 +100,9 @@ st.markdown("""
         color: #FFFFFF !important;
         box-shadow: 0 3px 10px rgba(78, 91, 64, 0.22);
     }
-    div[data-testid="stHorizontalBlock"] .stRadio label > div:first-child {
+    /* Esconde a bolinha padrão do radio button */
+    div[data-testid="stHorizontalBlock"] .stRadio label > div:first-child,
+    div[data-testid="stHorizontalBlock"] .stRadio input[type="radio"] {
         display: none !important;
     }
 
@@ -415,7 +416,7 @@ conn, DB_TIPO = conectar_banco()
 PH = "%s" if DB_TIPO == "postgres" else "?"
 
 # 4. BARRA SUPERIOR PROFISSIONAL (TOP NAVBAR)
-top_c1, top_c2, top_c3 = st.columns([2.2, 2.3, 1.2])
+top_c1, top_c2, top_c3 = st.columns([2.2, 2.3, 1.3])
 
 with top_c1:
     logo_col, title_col = st.columns([0.6, 3.4])
@@ -448,9 +449,9 @@ with top_c2:
             """, unsafe_allow_html=True)
 
 with top_c3:
-    u_col, s_col = st.columns([1.4, 1])
+    u_col, s_col = st.columns([1.1, 1.2])
     with u_col:
-        st.markdown(f"<div style='text-align:right; font-size:12px; color:#686D61; padding-top:10px;'>👤 <strong>{st.session_state.usuario_nome}</strong></div>", unsafe_allow_html=True)
+        st.markdown(f"<div style='text-align:right; font-size:13px; color:#686D61; padding-top:9px;'>👤 <strong>{st.session_state.usuario_nome}</strong></div>", unsafe_allow_html=True)
     with s_col:
         if st.button("🚪 Sair", use_container_width=True):
             encerrar_sessao()
@@ -463,12 +464,12 @@ with nav_container:
         "NAVEGAÇÃO",
         [
             "🏠 Visão Geral",
-            "🌿 Catálogo & Produtos Prontos",
-            "🧱 Materiais & Componentes",
-            "🛠️ Engenharia de Produto",
-            "💰 Minhas Finanças",
-            "📅 Meus Eventos",
-            "🤝 Meus Fornecedores",
+            "🌿 Catálogo",
+            "🧱 Materiais",
+            "🛠️ Engenharia",
+            "💰 Finanças",
+            "📅 Eventos",
+            "🤝 Fornecedores",
             "🔐 Usuários"
         ],
         horizontal=True,
@@ -521,7 +522,7 @@ if menu == "🏠 Visão Geral":
         with st.container(border=True):
             st.subheader("📈 Evolução de Vendas Recentes")
             if df_all_vendas.empty:
-                st.info("Nenhuma venda registrada ainda. Acesse 'Minhas Finanças' para lançar a primeira!")
+                st.info("Nenhuma venda registrada ainda. Acesse 'Finanças' para lançar a primeira!")
             else:
                 ultimas = df_all_vendas.tail(20).groupby("data_venda", as_index=False)["valor_total"].sum()
                 ultimas["Data"] = pd.to_datetime(ultimas["data_venda"]).dt.strftime("%d/%m")
@@ -607,7 +608,7 @@ if menu == "🏠 Visão Geral":
 # ==============================================================================
 # PÁGINA 1: CATÁLOGO & PRODUTOS PRONTOS
 # ==============================================================================
-elif menu == "🌿 Catálogo & Produtos Prontos":
+elif menu == "🌿 Catálogo":
     st.markdown("""
         <div class="hero-banner">
             <span class="eyebrow">VITRINE & PRONTA ENTREGA</span>
@@ -735,7 +736,7 @@ elif menu == "🌿 Catálogo & Produtos Prontos":
 # ==============================================================================
 # PÁGINA 2: ESTOQUE DE MATERIAIS & COMPONENTES
 # ==============================================================================
-elif menu == "🧱 Materiais & Componentes":
+elif menu == "🧱 Materiais":
     st.markdown("""
         <div class="hero-banner">
             <span class="eyebrow">ALMOXARIFADO & INSUMOS</span>
@@ -846,7 +847,7 @@ elif menu == "🧱 Materiais & Componentes":
 # ==============================================================================
 # PÁGINA 3: ENGENHARIA DE PRODUTO (FICHA TÉCNICA, PRODUÇÃO & SIMULADOR)
 # ==============================================================================
-elif menu == "🛠️ Engenharia de Produto":
+elif menu == "🛠️ Engenharia":
     st.markdown("""
         <div class="hero-banner">
             <span class="eyebrow">FICHA TÉCNICA & PRECIFICAÇÃO</span>
@@ -1044,7 +1045,7 @@ elif menu == "🛠️ Engenharia de Produto":
 
                 st.write("")
                 if faltando and not permitir_zerar:
-                    st.warning("Estoque insuficiente para alguns materiais acima. Reponha em 'Materiais & Componentes' ou marque a opção 'Permitir baixar mesmo se algum material ficar zerado'.")
+                    st.warning("Estoque insuficiente para alguns materiais acima. Reponha em 'Materiais' ou marque a opção 'Permitir baixar mesmo se algum material ficar zerado'.")
                 else:
                     if st.button("✅ Confirmar Produção e Baixar Materiais", key="btn_confirmar_producao"):
                         cursor = conn.cursor()
@@ -1107,7 +1108,7 @@ elif menu == "🛠️ Engenharia de Produto":
 # ==============================================================================
 # PÁGINA 4: MINHAS FINANÇAS
 # ==============================================================================
-elif menu == "💰 Minhas Finanças":
+elif menu == "💰 Finanças":
     st.markdown("""
         <div class="hero-banner">
             <span class="eyebrow">FLUXO DE CAIXA & RECEITAS</span>
@@ -1283,7 +1284,7 @@ elif menu == "💰 Minhas Finanças":
 # ==============================================================================
 # PÁGINA 5: MEUS EVENTOS
 # ==============================================================================
-elif menu == "📅 Meus Eventos":
+elif menu == "📅 Eventos":
     st.markdown("""
         <div class="hero-banner">
             <span class="eyebrow">AGENDA & EXPOSIÇÕES</span>
@@ -1345,7 +1346,7 @@ elif menu == "📅 Meus Eventos":
 # ==============================================================================
 # PÁGINA 6: MEUS FORNECEDORES
 # ==============================================================================
-elif menu == "🤝 Meus Fornecedores":
+elif menu == "🤝 Fornecedores":
     st.markdown("""
         <div class="hero-banner">
             <span class="eyebrow">PARCEIROS & COMPRAS</span>
