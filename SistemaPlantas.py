@@ -675,11 +675,11 @@ elif menu == "🌿 Catálogo":
                 with cols[idx % 3]:
                     with st.container(border=True):
                         src_img = obter_src_imagem(row["Foto"])
-                        if src_img:
+                      if src_img:
                             st.markdown(
                                 f"""
-                                <div style="display:flex; justify-content:center; align-items:center; background:#F8F6F1; border-radius:12px; padding:10px;">
-                                    <img src="{src_img}" style="width:50%; height:130px; object-fit:cover; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.08);" />
+                                <div style="height:150px; background:#F8F6F1; border-radius:12px; padding:8px; display:flex; justify-content:center; align-items:center; overflow:hidden;">
+                                    <img src="{src_img}" style="max-width:100%; max-height:100%; width:auto; height:auto; object-fit:contain; border-radius:8px;" />
                                 </div>
                                 """,
                                 unsafe_allow_html=True
