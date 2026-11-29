@@ -18,7 +18,7 @@ st.set_page_config(
     page_title="Bem Decor Artes | Gestão de Ateliê",
     page_icon="🌿",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="collapsed"
 )
 
 from auth import verificar_login, encerrar_sessao, renderizar_gerenciamento_usuarios
@@ -36,7 +36,6 @@ st.markdown("""
     :root {
         --bg-primary: #F8F6F1;
         --bg-card: #FFFFFF;
-        --bg-sidebar: #F1EDE4;
         --accent-olive: #4E5B40;
         --accent-olive-dark: #37412C;
         --accent-sage: #E6ECE0;
@@ -55,41 +54,55 @@ st.markdown("""
         background-color: var(--bg-primary);
     }
 
-    /* Ocultar marca d'água e botões técnicos padrão do Streamlit */
+    /* Ocultar marca d'água, barra lateral e botões técnicos padrão do Streamlit */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
+    [data-testid="stSidebar"], [data-testid="collapsedControl"] {
+        display: none !important;
+    }
     header[data-testid="stHeader"] {
         background: rgba(248, 246, 241, 0.85);
         backdrop-filter: blur(8px);
     }
+    .block-container {
+        padding-top: 1.4rem !important;
+        max-width: 1320px;
+    }
 
-    /* Barra lateral refinada */
-    section[data-testid="stSidebar"] {
-        background-color: var(--bg-sidebar);
-        border-right: 1px solid var(--border-subtle);
+    /* Barra de Navegação Superior Horizontal */
+    div[data-testid="stHorizontalBlock"] .stRadio > div {
+        flex-direction: row !important;
+        flex-wrap: wrap;
+        gap: 8px;
+        background-color: #FFFFFF;
+        padding: 8px 12px;
+        border-radius: 16px;
+        border: 1px solid #E5E0D5;
+        box-shadow: 0 4px 14px rgba(31, 36, 27, 0.04);
+        justify-content: center;
     }
-    section[data-testid="stSidebar"] .stRadio > div {
-        gap: 6px;
-    }
-    section[data-testid="stSidebar"] .stRadio label {
+    div[data-testid="stHorizontalBlock"] .stRadio label {
         background-color: transparent;
-        padding: 10px 14px;
-        border-radius: 12px;
-        border: 1px solid transparent;
-        transition: all 0.2s ease;
-        font-weight: 500;
-        color: #363B30;
-    }
-    section[data-testid="stSidebar"] .stRadio label:hover {
-        background-color: #E7E2D6;
-        color: var(--accent-olive-dark);
-    }
-    section[data-testid="stSidebar"] .stRadio label[data-checked="true"],
-    section[data-testid="stSidebar"] .stRadio div[role="radiogroup"] > label:has(input:checked) {
-        background-color: var(--accent-olive) !important;
-        color: #FFFFFF !important;
+        padding: 8px 16px;
+        border-radius: 10px;
+        border: none;
         font-weight: 600;
-        box-shadow: 0 4px 12px rgba(78, 91, 64, 0.22);
+        font-size: 0.88rem;
+        color: #363B30;
+        transition: all 0.2s ease;
+        margin: 0 !important;
+    }
+    div[data-testid="stHorizontalBlock"] .stRadio label:hover {
+        background-color: #F1EDE4;
+        color: #37412C;
+    }
+    div[data-testid="stHorizontalBlock"] .stRadio label:has(input:checked) {
+        background-color: #4E5B40 !important;
+        color: #FFFFFF !important;
+        box-shadow: 0 3px 10px rgba(78, 91, 64, 0.22);
+    }
+    div[data-testid="stHorizontalBlock"] .stRadio label > div:first-child {
+        display: none !important;
     }
 
     /* Tipografia Editorial */
@@ -401,19 +414,51 @@ def obter_src_imagem(valor_foto):
 conn, DB_TIPO = conectar_banco()
 PH = "%s" if DB_TIPO == "postgres" else "?"
 
-# 4. BARRA LATERAL (SIDEBAR)
-with st.sidebar:
-    col_l1, col_l2, col_l3 = st.columns([1, 2.6, 1])
-    with col_l2:
+# 4. BARRA SUPERIOR PROFISSIONAL (TOP NAVBAR)
+top_c1, top_c2, top_c3 = st.columns([2.2, 2.3, 1.2])
+
+with top_c1:
+    logo_col, title_col = st.columns([0.6, 3.4])
+    with logo_col:
         if os.path.exists("logo.jpg"):
-            st.image("logo.jpg", use_container_width=True)
+            st.image("logo.jpg", width=48)
         elif os.path.exists("logo.png"):
-            st.image("logo.png", use_container_width=True)
+            st.image("logo.png", width=48)
+    with title_col:
+        st.markdown("""
+            <div style="line-height:1.1; padding-top:2px;">
+                <span style="font-family:'Cormorant Garamond', serif; font-size:1.55rem; font-weight:700; color:#1F241B;">BEM DECOR ARTES</span><br>
+                <span style="font-size:10px; letter-spacing:2.4px; color:#4E5B40; font-weight:700;">ATELIÊ BOTÂNICO</span>
+            </div>
+        """, unsafe_allow_html=True)
 
-    st.markdown("<h2 style='text-align: center; margin-bottom: 0; font-size: 1.55rem;'>BEM DECOR ARTES</h2>", unsafe_allow_html=True)
-    st.markdown("<p style='text-align: center; color: #4E5B40; font-size: 10px; letter-spacing: 2.8px; font-weight: 700; margin-top:2px;'>ATELIÊ BOTÂNICO</p>", unsafe_allow_html=True)
-    st.write("")
+with top_c2:
+    df_ev_side = ler_tabela("SELECT nome_evento, data_evento FROM eventos ORDER BY data_evento ASC", conn)
+    if not df_ev_side.empty:
+        df_ev_side["dt"] = pd.to_datetime(df_ev_side["data_evento"]).dt.date
+        futuros_side = df_ev_side[df_ev_side["dt"] >= date.today()]
+        if not futuros_side.empty:
+            prox = futuros_side.iloc[0]
+            dias_p = (prox["dt"] - date.today()).days
+            txt_dias = "Hoje!" if dias_p == 0 else f"em {dias_p}d"
+            st.markdown(f"""
+                <div style="background:#FFFFFF; border:1px solid #E5E0D5; border-radius:999px; padding:7px 16px; font-size:12px; text-align:center; margin-top:4px;">
+                    🗓️ <strong>Próxima Feira ({txt_dias}):</strong> {prox['nome_evento']} ({prox['dt'].strftime('%d/%m')})
+                </div>
+            """, unsafe_allow_html=True)
 
+with top_c3:
+    u_col, s_col = st.columns([1.4, 1])
+    with u_col:
+        st.markdown(f"<div style='text-align:right; font-size:12px; color:#686D61; padding-top:10px;'>👤 <strong>{st.session_state.usuario_nome}</strong></div>", unsafe_allow_html=True)
+    with s_col:
+        if st.button("🚪 Sair", use_container_width=True):
+            encerrar_sessao()
+            st.rerun()
+
+# Barra de Navegação Horizontal
+nav_container = st.columns([1])[0]
+with nav_container:
     menu = st.radio(
         "NAVEGAÇÃO",
         [
@@ -426,32 +471,11 @@ with st.sidebar:
             "🤝 Meus Fornecedores",
             "🔐 Usuários"
         ],
+        horizontal=True,
         label_visibility="collapsed"
     )
 
-    st.write("")
-    df_ev_side = ler_tabela("SELECT nome_evento, data_evento FROM eventos ORDER BY data_evento ASC", conn)
-    if not df_ev_side.empty:
-        df_ev_side["dt"] = pd.to_datetime(df_ev_side["data_evento"]).dt.date
-        futuros_side = df_ev_side[df_ev_side["dt"] >= date.today()]
-        if not futuros_side.empty:
-            prox = futuros_side.iloc[0]
-            dias_p = (prox["dt"] - date.today()).days
-            txt_dias = "Hoje!" if dias_p == 0 else f"em {dias_p}d"
-            st.markdown(f"""
-                <div style='background:#FFFFFF; border:1px solid #E5E0D5; border-left:4px solid #4E5B40; border-radius:12px; padding:12px 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.03);'>
-                    <span style='font-size:10px; font-weight:700; color:#4E5B40; letter-spacing:1.2px;'>PRÓXIMA FEIRA • {txt_dias.upper()}</span>
-                    <div style='font-weight:600; font-size:14px; margin-top:4px; color:#1F241B;'>{prox['nome_evento']}</div>
-                    <div style='font-size:12px; color:#686D61; margin-top:2px;'>🗓️ {prox['dt'].strftime('%d/%m/%Y')}</div>
-                </div>
-            """, unsafe_allow_html=True)
-            st.write("")
-
-    st.markdown("---")
-    st.markdown(f"<div style='font-size:12px; color:#686D61; margin-bottom:8px;'>👤 Sessão ativa: <strong>{st.session_state.usuario_nome}</strong></div>", unsafe_allow_html=True)
-    if st.button("🚪 Sair do Sistema", use_container_width=True):
-        encerrar_sessao()
-        st.rerun()
+st.write("")
 
 # ==============================================================================
 # PÁGINA 0: VISÃO GERAL (DASHBOARD EXECUTIVO DO ATELIÊ)
