@@ -60,17 +60,25 @@ def _conectar_auth():
         except Exception:
             conn.rollback()
 
-    # Cria acessos iniciais apenas se não existir nenhum usuário cadastrado
-    cursor.execute("SELECT COUNT(*) FROM usuarios")
-    if cursor.fetchone()[0] == 0:
-        ph = "%s" if tipo == "postgres" else "?"
-        senha_inicial = str(st.secrets.get("APP_PASSWORD", "123456"))
-        for u_login, u_nome in [("suzana", "Suzana"), ("thiago", "Thiago")]:
+    # Garante que os usuários principais existam mesmo que a tabela já tivesse outros registros antigos
+    ph = "%s" if tipo == "postgres" else "?"
+    senha_inicial = str(st.secrets.get("APP_PASSWORD", "123456"))
+    hash_inicial = _hash_senha(senha_inicial)
+
+    for u_login, u_nome in [("suzana", "Suzana"), ("thiago", "Thiago")]:
+        cursor.execute(f"SELECT id, senha_hash FROM usuarios WHERE LOWER(usuario) = {ph}", (u_login,))
+        existente = cursor.fetchone()
+        if existente is None:
             cursor.execute(
                 f"INSERT INTO usuarios (usuario, nome, senha_hash) VALUES ({ph}, {ph}, {ph})",
-                (u_login, u_nome, _hash_senha(senha_inicial))
+                (u_login, u_nome, hash_inicial)
             )
-        conn.commit()
+        elif not existente[1]:
+            cursor.execute(
+                f"UPDATE usuarios SET senha_hash = {ph}, nome = {ph} WHERE id = {ph}",
+                (hash_inicial, u_nome, existente[0])
+            )
+    conn.commit()
 
     cursor.close()
     return conn, tipo
@@ -119,7 +127,7 @@ def verificar_login() -> bool:
         else:
             st.query_params.clear()
 
-    # Tela exclusiva de Login (sem criação de usuário pública)
+    # Tela exclusiva de Login
     st.markdown("""
         <style>
         .stApp { background-color: #F7F5F0; }
