@@ -734,14 +734,14 @@ elif menu == "🌿 Catálogo":
                     st.rerun()
 
 # ==============================================================================
-# PÁGINA 2: ESTOQUE DE MATERIAIS & COMPONENTES
+# PÁGINA 2: ESTOQUE DE MATERIAIS & COMPONENTES (EDIÇÃO DIRETA NA PLANILHA)
 # ==============================================================================
 elif menu == "🧱 Materiais":
     st.markdown("""
         <div class="hero-banner">
             <span class="eyebrow">ALMOXARIFADO & INSUMOS</span>
             <h1>Materiais & Componentes</h1>
-            <p>Controle técnico de vasos, mudas, substratos, musgos, pedras e embalagens do ateliê.</p>
+            <p>Dê dois cliques em qualquer célula da planilha abaixo para editar nomes, categorias, saldos ou custos diretamente.</p>
         </div>
     """, unsafe_allow_html=True)
 
@@ -801,48 +801,84 @@ elif menu == "🧱 Materiais":
             df_mat_view = df_mat_view[df_mat_view["Material"].str.contains(busca_mat, case=False, na=False)]
 
         df_mat_view["Total (R$)"] = df_mat_view["Qtd"] * df_mat_view["Custo"]
+        df_mat_view["Excluir"] = False
 
-        st.dataframe(
+        st.caption("💡 **Dica:** Dê dois cliques sobre qualquer célula para editar diretamente na planilha e depois clique em **Salvar Alterações na Planilha**.")
+
+        df_editado = st.data_editor(
             df_mat_view,
             use_container_width=True,
             hide_index=True,
+            key="editor_planilha_materiais",
+            disabled=["ID", "Total (R$)"],
             column_config={
-                "Custo": st.column_config.NumberColumn("Custo Unit.", format="R$ %.2f"),
-                "Total (R$)": st.column_config.NumberColumn(format="R$ %.2f"),
+                "ID": st.column_config.NumberColumn("ID", width="small"),
+                "Material": st.column_config.TextColumn("Material", required=True),
+                "Categoria": st.column_config.SelectboxColumn(
+                    "Categoria",
+                    options=["Vaso", "Muda / Planta", "Substrato / Pedra", "Embalagem / Decoração"],
+                    required=True
+                ),
+                "Qtd": st.column_config.NumberColumn("Qtd", min_value=0.0, step=1.0, required=True),
+                "Unidade": st.column_config.SelectboxColumn(
+                    "Unidade",
+                    options=["Unidade (un)", "Gramas (g)", "Litros (L)", "Pacote"],
+                    required=True
+                ),
+                "Custo": st.column_config.NumberColumn("Custo Unit.", min_value=0.0, step=0.10, format="R$ %.2f", required=True),
+                "Total (R$)": st.column_config.NumberColumn("Total (R$)", format="R$ %.2f"),
+                "Excluir": st.column_config.CheckboxColumn("🗑️ Excluir", default=False, width="small"),
             }
         )
 
-        with st.expander("⚙️ Editar Quantidade, Preço ou Excluir Material"):
-            opcoes_mat = {f"{r['ID']} - {r['Material']} ({r['Categoria']})": r for _, r in df_mat.iterrows()}
-            mat_esc = st.selectbox("Selecione o material:", list(opcoes_mat.keys()))
-            mat_sel = opcoes_mat[mat_esc]
+        st.write("")
+        if st.button("💾 Salvar Alterações na Planilha", key="btn_salvar_planilha_mat"):
+            cursor = conn.cursor()
+            alterados = 0
+            excluidos = 0
 
-            col_m_ed, col_m_del = st.columns([2, 1])
-            with col_m_ed:
-                ed1, ed2 = st.columns(2)
-                nova_qtd_m = ed1.number_input("Nova Quantidade:", min_value=0.0, value=float(mat_sel["Qtd"]), step=1.0)
-                novo_custo_m = ed2.number_input("Novo Custo Unitário (R$):", min_value=0.0, value=float(mat_sel["Custo"]), step=0.10, format="%.2f")
-                if st.button("💾 Salvar Alteração no Material"):
-                    cursor = conn.cursor()
-                    cursor.execute(
-                        f"UPDATE insumos SET quantidade = {PH}, custo_unitario = {PH} WHERE id = {PH}",
-                        (float(nova_qtd_m), float(novo_custo_m), int(mat_sel["ID"]))
-                    )
-                    conn.commit()
-                    cursor.close()
-                    st.success("Material atualizado!")
-                    st.rerun()
+            orig_map = df_mat_view.set_index("ID").to_dict(orient="index")
 
-            with col_m_del:
-                st.warning("Excluir remove o item deste estoque.")
-                if st.button("🗑️ Excluir Material"):
-                    cursor = conn.cursor()
-                    cursor.execute(f"DELETE FROM ficha_tecnica WHERE insumo_id = {PH}", (int(mat_sel["ID"]),))
-                    cursor.execute(f"DELETE FROM insumos WHERE id = {PH}", (int(mat_sel["ID"]),))
-                    conn.commit()
-                    cursor.close()
-                    st.success("Material excluído!")
-                    st.rerun()
+            for _, row in df_editado.iterrows():
+                item_id = int(row["ID"])
+                if row["Excluir"]:
+                    cursor.execute(f"DELETE FROM ficha_tecnica WHERE insumo_id = {PH}", (item_id,))
+                    cursor.execute(f"DELETE FROM insumos WHERE id = {PH}", (item_id,))
+                    excluidos += 1
+                else:
+                    orig = orig_map.get(item_id)
+                    if orig and (
+                        str(row["Material"]).strip() != str(orig["Material"]).strip()
+                        or str(row["Categoria"]) != str(orig["Categoria"])
+                        or float(row["Qtd"]) != float(orig["Qtd"])
+                        or str(row["Unidade"]) != str(orig["Unidade"])
+                        or float(row["Custo"]) != float(orig["Custo"])
+                    ):
+                        cursor.execute(
+                            f"""
+                            UPDATE insumos
+                            SET nome = {PH}, categoria = {PH}, quantidade = {PH}, unidade = {PH}, custo_unitario = {PH}
+                            WHERE id = {PH}
+                            """,
+                            (
+                                str(row["Material"]).strip(),
+                                str(row["Categoria"]),
+                                float(row["Qtd"]),
+                                str(row["Unidade"]),
+                                float(row["Custo"]),
+                                item_id,
+                            ),
+                        )
+                        alterados += 1
+
+            conn.commit()
+            cursor.close()
+
+            if alterados > 0 or excluidos > 0:
+                st.success(f"Planilha atualizada! ({alterados} item(ns) editado(s), {excluidos} excluído(s)).")
+                st.rerun()
+            else:
+                st.info("Nenhuma alteração pendente para salvar.")
 
 # ==============================================================================
 # PÁGINA 3: ENGENHARIA DE PRODUTO (FICHA TÉCNICA, PRODUÇÃO & SIMULADOR)
