@@ -635,18 +635,18 @@ elif menu == "🧱 Materiais & Componentes":
                     st.rerun()
 
 # ==============================================================================
-# PÁGINA 3: ENGENHARIA DE PRODUTO (FICHA TÉCNICA & SIMULADOR DE PREÇO)
+# PÁGINA 3: ENGENHARIA DE PRODUTO (FICHA TÉCNICA, PRODUÇÃO & SIMULADOR)
 # ==============================================================================
 elif menu == "🛠️ Engenharia de Produto":
     st.markdown("""
         <div class="hero-banner">
-            <h1>🛠️ Engenharia de Produto & Precificação</h1>
-            <p>Monte a ficha técnica das suas peças, some mão de obra e simule a margem de lucro ideal.</p>
+            <h1>🛠️ Engenharia de Produto & Produção</h1>
+            <p>Monte a ficha técnica das peças, registre lotes produzidos com baixa automática de materiais e simule preços.</p>
         </div>
     """, unsafe_allow_html=True)
 
-    df_finais = ler_tabela("SELECT id, nome, custo_unitario FROM insumos WHERE categoria = 'Arranjo / Produto Final' ORDER BY nome", conn)
-    df_materiais = ler_tabela("SELECT id, nome, categoria, unidade, custo_unitario FROM insumos WHERE categoria != 'Arranjo / Produto Final' ORDER BY nome", conn)
+    df_finais = ler_tabela("SELECT id, nome, quantidade, custo_unitario FROM insumos WHERE categoria = 'Arranjo / Produto Final' ORDER BY nome", conn)
+    df_materiais = ler_tabela("SELECT id, nome, categoria, unidade, quantidade, custo_unitario FROM insumos WHERE categoria != 'Arranjo / Produto Final' ORDER BY nome", conn)
 
     with st.expander("✨ Criar Novo Produto Final (ex: Kokedama Jiboia)", expanded=df_finais.empty):
         with st.form("form_novo_prod_final", clear_on_submit=True):
@@ -670,7 +670,7 @@ elif menu == "🛠️ Engenharia de Produto":
     if df_finais.empty:
         st.info("Crie um Produto Final acima para começar a montar a ficha técnica.")
     else:
-        opcoes_finais = {f"{r['id']} - {r['nome']}": r for _, r in df_finais.iterrows()}
+        opcoes_finais = {f"{r['id']} - {r['nome']} (Prontos: {r['quantidade']:.0f} un)": r for _, r in df_finais.iterrows()}
         prod_escolhido_str = st.selectbox("Selecione o Produto Final:", list(opcoes_finais.keys()))
         prod_final = opcoes_finais[prod_escolhido_str]
         prod_final_id = int(prod_final["id"])
@@ -680,10 +680,12 @@ elif menu == "🛠️ Engenharia de Produto":
         df_ficha = ler_tabela(f"""
             SELECT 
                 ft.id AS "ID_Ficha",
+                i.id AS "Insumo_ID",
                 i.nome AS "Componente",
                 i.categoria AS "Categoria",
                 ft.quantidade_usada AS "Qtd_Usada",
                 i.unidade AS "Unidade",
+                i.quantidade AS "Estoque_Atual",
                 i.custo_unitario AS "Custo_Unit",
                 (ft.quantidade_usada * i.custo_unitario) AS "Subtotal"
             FROM ficha_tecnica ft
@@ -694,7 +696,7 @@ elif menu == "🛠️ Engenharia de Produto":
 
         custo_materiais = df_ficha["Subtotal"].sum() if not df_ficha.empty else 0.0
 
-        with st.expander("➕ Adicionar Componente / Material na Receita", expanded=True):
+        with st.expander("➕ Adicionar Componente / Material na Receita", expanded=df_ficha.empty):
             tab_novo_comp, tab_existente_comp = st.tabs(["🆕 Cadastrar Novo Componente na Hora", "🧱 Usar Material já Cadastrado"])
 
             with tab_novo_comp:
@@ -743,7 +745,7 @@ elif menu == "🛠️ Engenharia de Produto":
                     with st.form("form_add_componente", clear_on_submit=True):
                         c1, c2, c3 = st.columns([2, 1, 1])
                         opcoes_comp = {
-                            f"{r['id']} - {r['nome']} (R$ {r['custo_unitario']:,.2f} / {r['unidade']})": r
+                            f"{r['id']} - {r['nome']} (Est: {r['quantidade']:.1f} | R$ {r['custo_unitario']:,.2f})": r
                             for _, r in df_materiais.iterrows()
                         }
                         comp_str = c1.selectbox("Material do Estoque de Componentes:", list(opcoes_comp.keys()))
@@ -766,13 +768,14 @@ elif menu == "🛠️ Engenharia de Produto":
         st.subheader(f"📋 Composição de Materiais: {prod_final['nome']}")
 
         if df_ficha.empty:
-            st.info("Nenhum componente adicionado ainda.")
+            st.info("Nenhum componente adicionado ainda. Adicione os materiais acima para liberar a produção automática e o simulador de preço.")
         else:
             st.dataframe(
-                df_ficha[["ID_Ficha", "Componente", "Categoria", "Qtd_Usada", "Unidade", "Custo_Unit", "Subtotal"]].rename(
+                df_ficha[["ID_Ficha", "Componente", "Categoria", "Qtd_Usada", "Unidade", "Estoque_Atual", "Custo_Unit", "Subtotal"]].rename(
                     columns={
                         "ID_Ficha": "ID",
-                        "Qtd_Usada": "Qtd Usada",
+                        "Qtd_Usada": "Qtd por Peça",
+                        "Estoque_Atual": "Disponível Estoque",
                         "Custo_Unit": "Custo Unit. (R$)",
                         "Subtotal": "Custo na Peça (R$)"
                     }
@@ -795,6 +798,66 @@ elif menu == "🛠️ Engenharia de Produto":
                     cursor.close()
                     st.success("Componente removido!")
                     st.rerun()
+
+            st.divider()
+
+            # ==================================================================
+            # NOVO BLOCO: REGISTRAR PRODUÇÃO COM BAIXA AUTOMÁTICA DE MATERIAIS
+            # ==================================================================
+            st.subheader("🔨 Registrar Produção (Baixa Automática de Materiais)")
+            with st.container(border=True):
+                p_col1, p_col2 = st.columns([1, 2])
+                with p_col1:
+                    qtd_produzir = st.number_input(
+                        "Quantas peças você montou agora?",
+                        min_value=1,
+                        step=1,
+                        value=1,
+                        key="inp_qtd_produzir"
+                    )
+                    st.caption(f"Estoque atual pronto: **{prod_final['quantidade']:.0f} un** → passará para **{prod_final['quantidade'] + qtd_produzir:.0f} un**")
+                    permitir_zerar = st.checkbox("Permitir baixar mesmo se algum material ficar zerado", value=False)
+
+                with p_col2:
+                    st.markdown("**Prévia de Consumo dos Materiais:**")
+                    faltando = []
+                    for _, comp in df_ficha.iterrows():
+                        necessario = float(comp["Qtd_Usada"]) * qtd_produzir
+                        disponivel = float(comp["Estoque_Atual"])
+                        restante = disponivel - necessario
+                        if restante < 0:
+                            faltando.append(f"{comp['Componente']} (precisa {necessario:g}, tem {disponivel:g})")
+                            st.markdown(
+                                f"- ❌ **{comp['Componente']}**: vai usar `{necessario:g}` | disponível `{disponivel:g}` → <span class='badge-alerta'>Faltam {abs(restante):g}</span>",
+                                unsafe_allow_html=True
+                            )
+                        else:
+                            st.markdown(
+                                f"- ✅ **{comp['Componente']}**: vai usar `{necessario:g}` | disponível `{disponivel:g}` → restará `{restante:g}`"
+                            )
+
+                st.write("")
+                if faltando and not permitir_zerar:
+                    st.warning("Estoque insuficiente para alguns materiais acima. Reponha em 'Materiais & Componentes' ou marque a opção 'Permitir baixar mesmo se algum material ficar zerado'.")
+                else:
+                    if st.button("✅ Confirmar Produção e Baixar Materiais", key="btn_confirmar_producao"):
+                        cursor = conn.cursor()
+                        func_min = "GREATEST" if DB_TIPO == "postgres" else "MAX"
+                        for _, comp in df_ficha.iterrows():
+                            consumo_total = float(comp["Qtd_Usada"]) * qtd_produzir
+                            cursor.execute(
+                                f"UPDATE insumos SET quantidade = {func_min}(0, quantidade - {PH}) WHERE id = {PH}",
+                                (consumo_total, int(comp["Insumo_ID"]))
+                            )
+
+                        cursor.execute(
+                            f"UPDATE insumos SET quantidade = quantidade + {PH} WHERE id = {PH}",
+                            (float(qtd_produzir), prod_final_id)
+                        )
+                        conn.commit()
+                        cursor.close()
+                        st.success(f"Produção registrada! +{qtd_produzir} un de '{prod_final['nome']}' adicionadas ao Catálogo e materiais descontados!")
+                        st.rerun()
 
             st.divider()
 
