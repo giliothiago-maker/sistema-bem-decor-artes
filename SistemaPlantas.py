@@ -2,10 +2,12 @@ import os
 import re
 import sqlite3
 import base64
+import urllib.parse
 from datetime import datetime, date
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import requests
 import streamlit as st
 
 try:
@@ -81,11 +83,11 @@ st.markdown("""
     }
     div[data-testid="stHorizontalBlock"] .stRadio label {
         background-color: transparent;
-        padding: 8px 13px;
+        padding: 8px 12px;
         border-radius: 10px;
         border: none;
         font-weight: 600;
-        font-size: 0.85rem;
+        font-size: 0.84rem;
         color: #363B30;
         transition: all 0.2s ease;
         margin: 0 !important;
@@ -100,7 +102,6 @@ st.markdown("""
         color: #FFFFFF !important;
         box-shadow: 0 3px 10px rgba(78, 91, 64, 0.22);
     }
-    /* Esconde a bolinha padrão do radio button */
     div[data-testid="stHorizontalBlock"] .stRadio label > div:first-child,
     div[data-testid="stHorizontalBlock"] .stRadio input[type="radio"] {
         display: none !important;
@@ -377,6 +378,21 @@ def conectar_banco():
         )
     """)
 
+    cursor.execute(f"""
+        CREATE TABLE IF NOT EXISTS pedidos (
+            id {id_col},
+            data_pedido TEXT NOT NULL,
+            cliente TEXT NOT NULL,
+            telefone_cliente TEXT,
+            produto TEXT NOT NULL,
+            quantidade {num_col} NOT NULL,
+            data_entrega TEXT NOT NULL,
+            valor_total {num_col} NOT NULL,
+            status TEXT NOT NULL,
+            observacoes TEXT
+        )
+    """)
+
     conn.commit()
     cursor.close()
     return conn, tipo
@@ -464,6 +480,7 @@ with nav_container:
         "NAVEGAÇÃO",
         [
             "🏠 Visão Geral",
+            "📦 Pedidos",
             "🌿 Catálogo",
             "🧱 Materiais",
             "🛠️ Engenharia",
@@ -606,7 +623,210 @@ if menu == "🏠 Visão Geral":
                 st.plotly_chart(fig_pie, use_container_width=True)
 
 # ==============================================================================
-# PÁGINA 1: CATÁLOGO & PRODUTOS PRONTOS
+# PÁGINA 1A: PEDIDOS & ENCOMENDAS (COM ALERTA WHATSAPP SUZANA)
+# ==============================================================================
+elif menu == "📦 Pedidos":
+    WHATSAPP_SUZANA = "5511959927681"
+
+    st.markdown("""
+        <div class="hero-banner">
+            <span class="eyebrow">ENCOMENDAS & PRODUÇÃO</span>
+            <h1>Gestão de Pedidos</h1>
+            <p>Registre encomendas de clientes, acompanhe prazos de entrega e dispare alertas imediatos para o WhatsApp da Suzana.</p>
+        </div>
+    """, unsafe_allow_html=True)
+
+    df_ped = ler_tabela(
+        "SELECT id AS \"ID\", data_pedido AS \"Data_Pedido\", cliente AS \"Cliente\", telefone_cliente AS \"WhatsApp_Cliente\", produto AS \"Produto\", quantidade AS \"Qtd\", data_entrega AS \"Entrega\", valor_total AS \"Valor\", status AS \"Status\", observacoes AS \"Observacoes\" FROM pedidos ORDER BY data_entrega ASC, id DESC",
+        conn
+    )
+
+    p1, p2, p3 = st.columns(3)
+    em_producao = len(df_ped[df_ped["Status"] == "🟡 Em Produção"]) if not df_ped.empty else 0
+    prontos_ent = len(df_ped[df_ped["Status"] == "🟢 Pronto p/ Entrega"]) if not df_ped.empty else 0
+    valor_aberto = df_ped[df_ped["Status"].isin(["🟡 Em Produção", "🟢 Pronto p/ Entrega"])]["Valor"].sum() if not df_ped.empty else 0.0
+
+    p1.markdown(render_kpi("Em Produção", f"{em_producao} pedidos", "Aguardando montagem", "🛠️", alerta=em_producao > 0), unsafe_allow_html=True)
+    p2.markdown(render_kpi("Prontos p/ Entrega", f"{prontos_ent} pedidos", "Finalizados no ateliê", "🟢"), unsafe_allow_html=True)
+    p3.markdown(render_kpi("Valor em Carteira", f"R$ {valor_aberto:,.2f}", "Pedidos ativos a entregar", "💰"), unsafe_allow_html=True)
+
+    st.write("")
+    st.write("")
+
+    df_cat_ped = ler_tabela("SELECT nome FROM insumos WHERE categoria = 'Arranjo / Produto Final' ORDER BY nome", conn)
+    opcoes_prod_ped = ["Outro produto (digitar manualmente)"] + df_cat_ped["nome"].tolist()
+
+    with st.expander("➕ Novo Pedido + Alerta WhatsApp Suzana", expanded=True):
+        with st.form("form_novo_pedido", clear_on_submit=True):
+            c1, c2, c3 = st.columns([2, 1.3, 1])
+            ped_cliente = c1.text_input("Nome do Cliente *:")
+            ped_tel_cli = c2.text_input("WhatsApp do Cliente (opcional):")
+            ped_entrega = c3.date_input("Data de Entrega *:", value=date.today(), format="DD/MM/YYYY")
+
+            c4, c5, c6, c7 = st.columns([2, 1.5, 0.8, 1])
+            ped_prod_sel = c4.selectbox("Produto do Catálogo:", opcoes_prod_ped)
+            ped_prod_man = c5.text_input("Ou digite o nome do produto:")
+            ped_qtd = c6.number_input("Qtd:", min_value=1.0, step=1.0, value=1.0)
+            ped_valor = c7.number_input("Valor Total (R$):", min_value=0.0, step=5.0, format="%.2f")
+
+            ped_obs = st.text_input("Observações / Detalhes (cor do fio, cartão presente, local de entrega):")
+
+            if st.form_submit_button("✅ Salvar Pedido e Alertar Suzana"):
+                nome_produto_final = ped_prod_man.strip() if ped_prod_sel == "Outro produto (digitar manualmente)" else ped_prod_sel
+                if not ped_cliente.strip() or not nome_produto_final:
+                    st.error("Preencha o nome do cliente e o produto.")
+                else:
+                    cursor = conn.cursor()
+                    cursor.execute(
+                        f"""
+                        INSERT INTO pedidos (data_pedido, cliente, telefone_cliente, produto, quantidade, data_entrega, valor_total, status, observacoes)
+                        VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH})
+                        """,
+                        (
+                            date.today().strftime("%Y-%m-%d"),
+                            ped_cliente.strip(),
+                            ped_tel_cli.strip(),
+                            nome_produto_final,
+                            float(ped_qtd),
+                            ped_entrega.strftime("%Y-%m-%d"),
+                            float(ped_valor),
+                            "🟡 Em Produção",
+                            ped_obs.strip()
+                        )
+                    )
+                    conn.commit()
+                    cursor.close()
+
+                    msg_zap = (
+                        f"🌿 *NOVO PEDIDO - BEM DECOR ARTES*\n\n"
+                        f"👤 *Cliente:* {ped_cliente.strip()}\n"
+                        f"🪴 *Pedido:* {ped_qtd:g}x {nome_produto_final}\n"
+                        f"📅 *Entrega:* {ped_entrega.strftime('%d/%m/%Y')}\n"
+                        f"💰 *Valor:* R$ {ped_valor:,.2f}\n"
+                        f"📝 *Obs:* {ped_obs.strip() or 'Sem observações'}"
+                    )
+
+                    enviado_auto = False
+                    if "CALLMEBOT_APIKEY" in st.secrets:
+                        try:
+                            texto_url = urllib.parse.quote(msg_zap)
+                            url_api = f"https://api.callmebot.com/whatsapp.php?phone={WHATSAPP_SUZANA}&text={texto_url}&apikey={st.secrets['CALLMEBOT_APIKEY']}"
+                            resp = requests.get(url_api, timeout=8)
+                            if resp.status_code == 200:
+                                enviado_auto = True
+                        except Exception:
+                            enviado_auto = False
+
+                    st.session_state["ultimo_alerta_zap"] = {
+                        "mensagem": msg_zap,
+                        "link": f"https://wa.me/{WHATSAPP_SUZANA}?text={urllib.parse.quote(msg_zap)}",
+                        "auto": enviado_auto,
+                        "cliente": ped_cliente.strip()
+                    }
+                    st.rerun()
+
+    if "ultimo_alerta_zap" in st.session_state:
+        alerta = st.session_state["ultimo_alerta_zap"]
+        if alerta["auto"]:
+            st.success(f"🚀 Pedido de **{alerta['cliente']}** salvo e alerta enviado automaticamente para o WhatsApp da Suzana!")
+        else:
+            st.success(f"✅ Pedido de **{alerta['cliente']}** salvo! Clique no botão verde abaixo para disparar o alerta no WhatsApp da Suzana:")
+
+        st.markdown(
+            f"""
+            <a href="{alerta['link']}" target="_blank" style="display:inline-block; background:#25D366; color:#FFFFFF; padding:11px 22px; border-radius:12px; text-decoration:none; font-weight:700; font-size:14px; box-shadow:0 4px 14px rgba(37,211,102,0.3); margin-bottom:16px;">
+                📲 Enviar Resumo no WhatsApp da Suzana (11 95992-7681)
+            </a>
+            """,
+            unsafe_allow_html=True
+        )
+
+    st.subheader("📋 Lista de Pedidos (Edite o Status na Planilha)")
+    if df_ped.empty:
+        st.info("Nenhum pedido cadastrado ainda.")
+    else:
+        filtro_status = st.selectbox("Filtrar por Status:", ["Todos", "🟡 Em Produção", "🟢 Pronto p/ Entrega", "✅ Entregue", "❌ Cancelado"])
+        df_ped_view = df_ped.copy()
+        if filtro_status != "Todos":
+            df_ped_view = df_ped_view[df_ped_view["Status"] == filtro_status]
+
+        df_ped_view["Entrega"] = pd.to_datetime(df_ped_view["Entrega"]).dt.date
+        df_ped_view["Excluir"] = False
+
+        df_ped_editado = st.data_editor(
+            df_ped_view[["ID", "Cliente", "Produto", "Qtd", "Entrega", "Valor", "Status", "Observacoes", "Excluir"]],
+            use_container_width=True,
+            hide_index=True,
+            key="editor_planilha_pedidos",
+            disabled=["ID"],
+            column_config={
+                "ID": st.column_config.NumberColumn("ID", width="small"),
+                "Qtd": st.column_config.NumberColumn("Qtd", min_value=1.0, step=1.0),
+                "Entrega": st.column_config.DateColumn("Data Entrega", format="DD/MM/YYYY"),
+                "Valor": st.column_config.NumberColumn("Valor (R$)", format="R$ %.2f"),
+                "Status": st.column_config.SelectboxColumn(
+                    "Status",
+                    options=["🟡 Em Produção", "🟢 Pronto p/ Entrega", "✅ Entregue", "❌ Cancelado"],
+                    required=True
+                ),
+                "Observacoes": st.column_config.TextColumn("Observações"),
+                "Excluir": st.column_config.CheckboxColumn("🗑️ Excluir", default=False, width="small"),
+            }
+        )
+
+        if st.button("💾 Salvar Alterações nos Pedidos", key="btn_salvar_pedidos"):
+            cursor = conn.cursor()
+            orig_ped_map = df_ped_view.set_index("ID").to_dict(orient="index")
+            alt_p = 0
+            exc_p = 0
+
+            for _, r in df_ped_editado.iterrows():
+                pid = int(r["ID"])
+                if r["Excluir"]:
+                    cursor.execute(f"DELETE FROM pedidos WHERE id = {PH}", (pid,))
+                    exc_p += 1
+                else:
+                    orig = orig_ped_map.get(pid)
+                    nova_ent = r["Entrega"].strftime("%Y-%m-%d") if hasattr(r["Entrega"], "strftime") else str(r["Entrega"])
+                    orig_ent = orig["Entrega"].strftime("%Y-%m-%d") if hasattr(orig["Entrega"], "strftime") else str(orig["Entrega"])
+                    if orig and (
+                        str(r["Cliente"]) != str(orig["Cliente"])
+                        or str(r["Produto"]) != str(orig["Produto"])
+                        or float(r["Qtd"]) != float(orig["Qtd"])
+                        or nova_ent != orig_ent
+                        or float(r["Valor"]) != float(orig["Valor"])
+                        or str(r["Status"]) != str(orig["Status"])
+                        or str(r["Observacoes"]) != str(orig["Observacoes"])
+                    ):
+                        cursor.execute(
+                            f"""
+                            UPDATE pedidos
+                            SET cliente = {PH}, produto = {PH}, quantidade = {PH}, data_entrega = {PH}, valor_total = {PH}, status = {PH}, observacoes = {PH}
+                            WHERE id = {PH}
+                            """,
+                            (
+                                str(r["Cliente"]).strip(),
+                                str(r["Produto"]).strip(),
+                                float(r["Qtd"]),
+                                nova_ent,
+                                float(r["Valor"]),
+                                str(r["Status"]),
+                                str(r["Observacoes"]).strip(),
+                                pid
+                            )
+                        )
+                        alt_p += 1
+
+            conn.commit()
+            cursor.close()
+            if alt_p > 0 or exc_p > 0:
+                st.success(f"Pedidos atualizados! ({alt_p} alterado(s), {exc_p} excluído(s)).")
+                st.rerun()
+            else:
+                st.info("Nenhuma alteração pendente.")
+
+# ==============================================================================
+# PÁGINA 1B: CATÁLOGO & PRODUTOS PRONTOS
 # ==============================================================================
 elif menu == "🌿 Catálogo":
     st.markdown("""
@@ -701,7 +921,6 @@ elif menu == "🌿 Catálogo":
                             f"<div style='margin-top:12px; padding-top:10px; border-top:1px solid #EFECE4; display:flex; justify-content:space-between; font-size:13px; color:#686D61;'><span>Custo Unitário</span><strong style='color:#1F241B; font-size:14px;'>R$ {row['Custo']:,.2f}</strong></div>",
                             unsafe_allow_html=True
                         )
-        
         else:
             df_tab = df_filtrado.copy()
             df_tab["Total (R$)"] = df_tab["Qtd"] * df_tab["Custo"]
