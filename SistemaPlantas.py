@@ -623,7 +623,7 @@ if menu == "🏠 Visão Geral":
                 st.plotly_chart(fig_pie, use_container_width=True)
 
 # ==============================================================================
-# PÁGINA 1A: PEDIDOS & ENCOMENDAS (COM ALERTA WHATSAPP SUZANA)
+# PÁGINA 1A: PEDIDOS & ENCOMENDAS (COM NOTIFICAÇÃO PUSH + WHATSAPP SUZANA)
 # ==============================================================================
 elif menu == "📦 Pedidos":
     WHATSAPP_SUZANA = "5511959927681"
@@ -632,7 +632,7 @@ elif menu == "📦 Pedidos":
         <div class="hero-banner">
             <span class="eyebrow">ENCOMENDAS & PRODUÇÃO</span>
             <h1>Gestão de Pedidos</h1>
-            <p>Registre encomendas de clientes, acompanhe prazos de entrega e dispare alertas imediatos para o WhatsApp da Suzana.</p>
+            <p>Registre encomendas de clientes, acompanhe prazos de entrega e dispare notificações instantâneas no celular.</p>
         </div>
     """, unsafe_allow_html=True)
 
@@ -656,7 +656,7 @@ elif menu == "📦 Pedidos":
     df_cat_ped = ler_tabela("SELECT nome FROM insumos WHERE categoria = 'Arranjo / Produto Final' ORDER BY nome", conn)
     opcoes_prod_ped = ["Outro produto (digitar manualmente)"] + df_cat_ped["nome"].tolist()
 
-    with st.expander("➕ Novo Pedido + Alerta WhatsApp Suzana", expanded=True):
+    with st.expander("➕ Novo Pedido + Alerta Instantâneo", expanded=True):
         with st.form("form_novo_pedido", clear_on_submit=True):
             c1, c2, c3 = st.columns([2, 1.3, 1])
             ped_cliente = c1.text_input("Nome do Cliente *:")
@@ -671,7 +671,7 @@ elif menu == "📦 Pedidos":
 
             ped_obs = st.text_input("Observações / Detalhes (cor do fio, cartão presente, local de entrega):")
 
-            if st.form_submit_button("✅ Salvar Pedido e Alertar Suzana"):
+            if st.form_submit_button("✅ Salvar Pedido e Notificar"):
                 nome_produto_final = ped_prod_man.strip() if ped_prod_sel == "Outro produto (digitar manualmente)" else ped_prod_sel
                 if not ped_cliente.strip() or not nome_produto_final:
                     st.error("Preencha o nome do cliente e o produto.")
@@ -707,15 +707,20 @@ elif menu == "📦 Pedidos":
                     )
 
                     enviado_auto = False
-                    if "CALLMEBOT_APIKEY" in st.secrets:
-                        try:
-                            texto_url = urllib.parse.quote(msg_zap)
-                            url_api = f"https://api.callmebot.com/whatsapp.php?phone={WHATSAPP_SUZANA}&text={texto_url}&apikey={st.secrets['CALLMEBOT_APIKEY']}"
-                            resp = requests.get(url_api, timeout=8)
-                            if resp.status_code == 200:
-                                enviado_auto = True
-                        except Exception:
-                            enviado_auto = False
+                    try:
+                        requests.post(
+                            "https://ntfy.sh/bemdecorartes-pedidos-2026",
+                            data=msg_zap.replace("*", "").encode("utf-8"),
+                            headers={
+                                "Title": "Novo Pedido - Bem Decor Artes",
+                                "Priority": "high",
+                                "Tags": "seedling,shopping_cart"
+                            },
+                            timeout=6
+                        )
+                        enviado_auto = True
+                    except Exception:
+                        enviado_auto = False
 
                     st.session_state["ultimo_alerta_zap"] = {
                         "mensagem": msg_zap,
@@ -728,9 +733,9 @@ elif menu == "📦 Pedidos":
     if "ultimo_alerta_zap" in st.session_state:
         alerta = st.session_state["ultimo_alerta_zap"]
         if alerta["auto"]:
-            st.success(f"🚀 Pedido de **{alerta['cliente']}** salvo e alerta enviado automaticamente para o WhatsApp da Suzana!")
+            st.success(f"🔔 Pedido de **{alerta['cliente']}** salvo e notificação push enviada para o celular!")
         else:
-            st.success(f"✅ Pedido de **{alerta['cliente']}** salvo! Clique no botão verde abaixo para disparar o alerta no WhatsApp da Suzana:")
+            st.success(f"✅ Pedido de **{alerta['cliente']}** salvo!")
 
         st.markdown(
             f"""
